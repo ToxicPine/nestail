@@ -147,5 +147,5 @@ function publicPathFromTargetUrl(targetUrl: string) {
 }
 
 function currentHistoryState() {
-  return { ...(history.state ?? {}), routeIndex };
+  return { ...history.state, routeIndex };
 }
