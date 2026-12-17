@@ -1,14 +1,13 @@
 import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { serveStatic } from "./assets.ts";
-import { readAuthSecret } from "./auth.ts";
+import { createAuthMiddleware } from "./auth/middleware.ts";
 import {
   serviceWorkerScript,
   shellResponse,
   transportModule,
 } from "./browser.ts";
-import { createAuthMiddleware } from "./middleware.ts";
-import { SCRAMJET_HOST, SCRAMJET_PORT } from "./constants.ts";
+import { config } from "./config.ts";
 import { bareError, errorResponse, javascript, json } from "./responses.ts";
 import { parseRoutePort } from "./routes.ts";
 import {
@@ -21,21 +20,17 @@ const SCRAMJET_ASSET_PREFIX = "/__scramjet/";
 const BAREMUX_ASSET_PREFIX = "/__baremux/";
 const TRANSPORT_PREFIX = "/__transport/";
 
-if (
-  !Number.isInteger(SCRAMJET_PORT) ||
-  SCRAMJET_PORT < 1 ||
-  SCRAMJET_PORT > 65535
-) {
+if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
   console.error("SCRAMJET_PORT must be an integer from 1 to 65535.");
   process.exit(1);
 }
 
-const auth = createAuthMiddleware(readAuthSecret());
+const auth = createAuthMiddleware(config.authSecret);
 
 export function startServer() {
   const server = Bun.serve({
-    hostname: SCRAMJET_HOST,
-    port: SCRAMJET_PORT,
+    hostname: config.host,
+    port: config.port,
     development: false,
     fetch: handleRequest,
     websocket: transportWebSocket,

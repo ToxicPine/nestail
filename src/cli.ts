@@ -1,10 +1,6 @@
 import { parseArgs } from "node:util";
-import {
-  createAuthorizationGrant,
-  DEFAULT_GRANT_TTL_SECONDS,
-  readAuthSecret,
-} from "./auth.ts";
-import { SCRAMJET_HOST, SCRAMJET_PORT } from "./constants.ts";
+import { createGrantUrl } from "./auth/links.ts";
+import { config } from "./config.ts";
 import { parseRoutePort } from "./routes.ts";
 
 if (import.meta.main) {
@@ -15,9 +11,11 @@ async function main(args: string[]): Promise<void> {
   const [command = "serve", ...rest] = args;
 
   switch (command) {
-    case "serve":
-      await serve();
+    case "serve": {
+      const { startServer } = await import("./server.ts");
+      startServer();
       return;
+    }
     case "token":
       await printTokenUrl(rest);
       return;
@@ -31,11 +29,6 @@ async function main(args: string[]): Promise<void> {
       printUsage();
       process.exit(2);
   }
-}
-
-async function serve(): Promise<void> {
-  const { startServer } = await import("./server.ts");
-  startServer();
 }
 
 function parseTokenArgs(args: string[]) {
@@ -71,25 +64,23 @@ async function printTokenUrl(args: string[]): Promise<void> {
     process.exit(2);
   }
 
-  const secret = readAuthSecret();
-  if (!secret) {
+  if (!config.authSecret) {
     console.error("NESTAIL_AUTH_SECRET is required to generate auth tokens.");
     process.exit(2);
   }
 
-  const ttl = parseTtlSeconds(values.ttl);
-  const targetPath = normalizeTargetPath(positionals[1] ?? "/");
-  const origin = parseOrigin(values.origin);
-  const grant = await createAuthorizationGrant(secret, port.value, ttl);
-
-  const base = new URL(`/${port.value}`, origin);
-  console.log(
-    `${base.href}#${grant}${encodeTargetPathForFragment(targetPath)}`,
-  );
+  const url = await createGrantUrl({
+    secret: config.authSecret,
+    port: port.value,
+    targetPath: positionals[1],
+    ttlSeconds: parseTtlSeconds(values.ttl),
+    origin: parseOrigin(values.origin),
+  });
+  console.log(url);
 }
 
-function parseTtlSeconds(value: string | undefined): number {
-  if (value === undefined) return DEFAULT_GRANT_TTL_SECONDS;
+function parseTtlSeconds(value: string | undefined): number | undefined {
+  if (value === undefined) return;
 
   if (!/^[1-9]\d*$/.test(value)) {
     console.error("--ttl must be a positive integer number of seconds.");
@@ -99,33 +90,14 @@ function parseTtlSeconds(value: string | undefined): number {
   return Number(value);
 }
 
-function parseOrigin(value: string | undefined): string {
-  if (value !== undefined) {
-    try {
-      const origin = new URL(value);
-      return origin.origin;
-    } catch {
-      console.error("--origin must be an absolute URL.");
-      process.exit(2);
-    }
+function parseOrigin(value: string | undefined): string | undefined {
+  if (value === undefined) return;
+  try {
+    return new URL(value).origin;
+  } catch {
+    console.error("--origin must be an absolute URL.");
+    process.exit(2);
   }
-
-  return `http://${formatUrlHost(SCRAMJET_HOST)}:${SCRAMJET_PORT}`;
-}
-
-function formatUrlHost(host: string): string {
-  if (host.includes(":") && !host.startsWith("[") && !host.endsWith("]")) {
-    return `[${host}]`;
-  }
-  return host;
-}
-
-function normalizeTargetPath(value: string): string {
-  return value.startsWith("/") ? value : `/${value}`;
-}
-
-function encodeTargetPathForFragment(path: string): string {
-  return encodeURI(path).replaceAll("#", "%23");
 }
 
 function printUsage(): void {

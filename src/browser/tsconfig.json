@@ -6,5 +6,6 @@
     "moduleDetection": "force",
     "skipLibCheck": true
   },
-  "include": ["*.ts"]
+  "include": ["*.ts"],
+  "exclude": []
 }

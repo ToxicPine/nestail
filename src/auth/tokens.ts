@@ -1,9 +1,7 @@
 import { z } from "zod";
-import { err, ok, type Result } from "./result.ts";
-import type { Port } from "./routes.ts";
-
-export const DEFAULT_GRANT_TTL_SECONDS = 20 * 60;
-export const DEFAULT_SESSION_TTL_SECONDS = 3 * 24 * 60 * 60;
+import { config } from "../config.ts";
+import { err, ok, type Result } from "../result.ts";
+import type { Port } from "../routes.ts";
 
 const GRANT_TYPE = "nestail-auth-grant";
 const SESSION_TYPE = "nestail-auth-session";
@@ -51,15 +49,10 @@ const SessionClaimsSchema = ClaimsSchema.extend({
 });
 type SessionClaims = z.infer<typeof SessionClaimsSchema>;
 
-export function readAuthSecret(): string | null {
-  const value = Bun.env.NESTAIL_AUTH_SECRET?.trim();
-  return value ? value : null;
-}
-
 export async function createAuthorizationGrant(
   secret: string,
   route: Port,
-  ttlSeconds = DEFAULT_GRANT_TTL_SECONDS,
+  ttlSeconds = config.grantTtlSeconds,
 ): Promise<string> {
   const now = unixSeconds();
   return signToken(secret, {
@@ -135,7 +128,7 @@ async function createSessionToken(
   route: Port,
 ): Promise<{ token: string; expiresAt: number }> {
   const now = unixSeconds();
-  const expiresAt = now + DEFAULT_SESSION_TTL_SECONDS;
+  const expiresAt = now + config.sessionTtlSeconds;
   const token = await signToken(secret, {
     typ: SESSION_TYPE,
     route,

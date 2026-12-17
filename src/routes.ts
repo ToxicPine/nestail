@@ -1,6 +1,14 @@
 import { z } from "zod";
-import { INTERNAL_PREFIXES } from "./constants.ts";
 import { err, ok, type Result } from "./result.ts";
+
+const INTERNAL_PREFIXES = [
+  "__scramjet",
+  "__scramjet-sw.js",
+  "__baremux",
+  "__route-proxy",
+  "__transport",
+  "__health",
+];
 
 const PortSchema = z
   .string()

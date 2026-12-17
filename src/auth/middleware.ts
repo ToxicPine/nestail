@@ -1,12 +1,13 @@
 import { z } from "zod";
+import { grantRedemptionPage } from "../browser.ts";
+import { config } from "../config.ts";
+import { bareError, errorResponse, json } from "../responses.ts";
+import { parseRoutePort, type Port } from "../routes.ts";
 import {
   isSessionTokenValid,
   redeemAuthorizationGrant,
   type RedeemedSession,
-} from "./auth.ts";
-import { grantRedemptionPage } from "./browser.ts";
-import { bareError, errorResponse, json } from "./responses.ts";
-import { parseRoutePort, type Port } from "./routes.ts";
+} from "./tokens.ts";
 
 const GrantRedemptionSchema = z.object({
   route: z.string(),
@@ -120,7 +121,7 @@ function setAuthCookie(
 
 function isSecureRequest(request: Request): boolean {
   if (new URL(request.url).protocol === "https:") return true;
-  if (Bun.env.NESTAIL_TRUST_PROXY_HEADERS === "0") return false;
+  if (!config.trustProxyHeaders) return false;
 
   return (
     request.headers.get("x-forwarded-proto") === "https" ||
