@@ -4,11 +4,7 @@
     "lib": ["ESNext", "DOM", "WebWorker"],
     "types": [],
     "moduleDetection": "force",
-    "skipLibCheck": true,
-    "paths": {
-      "/__scramjet/scramjet.bundle.js": ["../../node_modules/@mercuryworkshop/scramjet/dist/types/controller/index.d.ts"],
-      "/__baremux/index.mjs": ["../../node_modules/@mercuryworkshop/bare-mux/dist/index.d.ts"]
-    }
+    "skipLibCheck": true
   },
   "include": ["*.ts"]
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { bareError } from "./responses.ts";
-import { canTransportTo, type Port } from "./routes.ts";
+import { isAllowedTransportTarget, type Port } from "./routes.ts";
 
 const BareHeadersSchema = z.record(
   z.string(),
@@ -30,13 +30,13 @@ export async function handleTransport(
     return bareError(400, "INVALID_REMOTE", "Invalid transport target.");
   }
 
-  if (!canTransportTo(remote, port)) {
+  if (!isAllowedTransportTarget(remote, port)) {
     return bareError(403, "DENIED_REMOTE", "Transport target denied.");
   }
 
   let upstreamHeaders: Headers;
   try {
-    upstreamHeaders = requestHeadersFromBare(
+    upstreamHeaders = buildUpstreamHeaders(
       request.headers.get("x-bare-headers"),
     );
   } catch {
@@ -54,7 +54,7 @@ export async function handleTransport(
     const headers = new Headers({
       "x-bare-status": String(upstream.status),
       "x-bare-status-text": upstream.statusText,
-      "x-bare-headers": JSON.stringify(headersObject(upstream.headers)),
+      "x-bare-headers": JSON.stringify(headersToRecord(upstream.headers)),
     });
 
     return new Response(upstream.body, { status: 200, headers });
@@ -69,7 +69,7 @@ export type TransportData = {
   upstream: WebSocket | null;
 };
 
-const ConnectSchema = z.object({
+const WebSocketConnectSchema = z.object({
   type: z.literal("connect"),
   remote: z.string(),
   protocols: z.array(z.string()).optional(),
@@ -86,9 +86,9 @@ export const transportWebSocket: Bun.WebSocketHandler<TransportData> = {
       return;
     }
 
-    let message: z.infer<typeof ConnectSchema>;
+    let message: z.infer<typeof WebSocketConnectSchema>;
     try {
-      message = ConnectSchema.parse(JSON.parse(String(data)));
+      message = WebSocketConnectSchema.parse(JSON.parse(String(data)));
     } catch {
       socket.close(1002, "Invalid transport message.");
       return;
@@ -102,7 +102,7 @@ export const transportWebSocket: Bun.WebSocketHandler<TransportData> = {
       return;
     }
 
-    if (!canTransportTo(remote, socket.data.port)) {
+    if (!isAllowedTransportTarget(remote, socket.data.port)) {
       socket.close(1008, "Transport target denied.");
       return;
     }
@@ -141,7 +141,7 @@ export const transportWebSocket: Bun.WebSocketHandler<TransportData> = {
   },
 };
 
-function requestHeadersFromBare(value: string | null): Headers {
+function buildUpstreamHeaders(value: string | null): Headers {
   const headers = new Headers();
   if (!value) {
     return headers;
@@ -178,7 +178,7 @@ function parseBareHeaders(value: string): Record<string, string | string[]> {
   return BareHeadersSchema.parse(parsed);
 }
 
-function headersObject(headers: Headers): Record<string, string> {
+function headersToRecord(headers: Headers): Record<string, string> {
   const output: Record<string, string> = {};
   for (const [key, value] of headers) {
     output[key] = value;

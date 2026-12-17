@@ -1,12 +1,12 @@
 import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { serveStatic } from "./assets.ts";
-import { authSecret } from "./auth.ts";
-import { serviceWorker, shellResponse, transportModule } from "./browser.ts";
+import { readAuthSecret } from "./auth.ts";
+import { serviceWorkerScript, shellResponse, transportModule } from "./browser.ts";
 import { createAuthMiddleware } from "./middleware.ts";
 import { SCRAMJET_HOST, SCRAMJET_PORT } from "./constants.ts";
 import { bareError, errorResponse, javascript, json } from "./responses.ts";
-import { parsePort } from "./routes.ts";
+import { parseRoutePort } from "./routes.ts";
 import {
   handleTransport,
   transportWebSocket,
@@ -24,7 +24,7 @@ if (
   process.exit(1);
 }
 
-const auth = createAuthMiddleware(authSecret());
+const auth = createAuthMiddleware(readAuthSecret());
 
 export function startServer() {
   const server = Bun.serve({
@@ -53,7 +53,7 @@ async function handleRequest(
   }
 
   if (url.pathname === "/__scramjet-sw.js") {
-    return javascript(serviceWorker);
+    return javascript(serviceWorkerScript);
   }
 
   if (url.pathname === "/__route-proxy/transport.js") {
@@ -61,7 +61,7 @@ async function handleRequest(
   }
 
   if (url.pathname === "/__auth/consume") {
-    return auth.consume(request);
+    return auth.redeemGrant(request);
   }
 
   if (url.pathname.startsWith(SCRAMJET_ASSET_PREFIX)) {
@@ -76,7 +76,7 @@ async function handleRequest(
     const id = url.pathname.split("/")[2];
     if (!id) return bareError(400, "MISSING_ROUTE", "Missing transport route.");
 
-    const port = parsePort(id);
+    const port = parseRoutePort(id);
     if (!port.ok) {
       return bareError(port.error.status, "INVALID_ROUTE", port.error.message);
     }
@@ -88,7 +88,7 @@ async function handleRequest(
   const id = url.pathname.split("/")[1];
   if (!id) return errorResponse(404, "Route id required.");
 
-  const port = parsePort(id);
+  const port = parseRoutePort(id);
   if (!port.ok) return errorResponse(port.error.status, port.error.message);
 
   const denied = await auth.guardShell(request, port.value);

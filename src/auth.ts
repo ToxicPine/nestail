@@ -10,7 +10,7 @@ const GRANT_TYPE = "nestail-auth-grant";
 const SESSION_TYPE = "nestail-auth-session";
 const JWT_HEADER = { alg: "HS256", typ: "JWT" } as const;
 
-const consumedGrantExpiresAtById = new Map<string, number>();
+const consumedGrantExpiries = new Map<string, number>();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const base64url = { alphabet: "base64url", omitPadding: true } as const;
@@ -52,7 +52,7 @@ const SessionClaimsSchema = ClaimsSchema.extend({
 });
 type SessionClaims = z.infer<typeof SessionClaimsSchema>;
 
-export function authSecret(): string | null {
+export function readAuthSecret(): string | null {
   const value = Bun.env.NESTAIL_AUTH_SECRET?.trim();
   return value ? value : null;
 }
@@ -82,23 +82,23 @@ export async function redeemAuthorizationGrant(
 
   const claims = GrantClaimsSchema.safeParse(payload.value);
   if (!claims.success) {
-    return authErr(401, "GRANT_INVALID", "Authorization grant invalid.");
+    return authError(401, "GRANT_INVALID", "Authorization grant invalid.");
   }
 
   const now = unixSeconds();
   if (claims.data.exp <= now) {
-    return authErr(401, "GRANT_EXPIRED", "Authorization grant expired.");
+    return authError(401, "GRANT_EXPIRED", "Authorization grant expired.");
   }
 
   if (claims.data.route !== route) {
-    return authErr(403, "GRANT_ROUTE_MISMATCH", "Authorization grant denied.");
+    return authError(403, "GRANT_ROUTE_MISMATCH", "Authorization grant denied.");
   }
 
-  pruneConsumedGrants(now);
-  if (consumedGrantExpiresAtById.has(claims.data.jti)) {
-    return authErr(401, "GRANT_CONSUMED", "Authorization grant already used.");
+  removeExpiredGrantIds(now);
+  if (consumedGrantExpiries.has(claims.data.jti)) {
+    return authError(401, "GRANT_CONSUMED", "Authorization grant already used.");
   }
-  consumedGrantExpiresAtById.set(claims.data.jti, claims.data.exp);
+  consumedGrantExpiries.set(claims.data.jti, claims.data.exp);
 
   const session = await createSessionToken(secret, route);
   return ok({
@@ -141,8 +141,8 @@ async function signToken(
   secret: string,
   payload: GrantClaims | SessionClaims,
 ): Promise<string> {
-  const header = encodeJson(JWT_HEADER);
-  const body = encodeJson(payload);
+  const header = encodeTokenPart(JWT_HEADER);
+  const body = encodeTokenPart(payload);
   const signingInput = `${header}.${body}`;
   const signature = await hmacSign(secret, signingInput);
   return `${signingInput}.${signature.toBase64(base64url)}`;
@@ -154,7 +154,7 @@ async function verifyToken(
 ): Promise<Result<TokenPayload, AuthError>> {
   const parts = token.split(".");
   if (parts.length !== 3) {
-    return authErr(401, "TOKEN_INVALID", "Auth token invalid.");
+    return authError(401, "TOKEN_INVALID", "Auth token invalid.");
   }
 
   const [headerPart, payloadPart, signaturePart] = parts;
@@ -163,36 +163,36 @@ async function verifyToken(
   try {
     signature = Uint8Array.fromBase64(signaturePart, base64url);
   } catch {
-    return authErr(401, "TOKEN_INVALID", "Auth token invalid.");
+    return authError(401, "TOKEN_INVALID", "Auth token invalid.");
   }
 
   if (!(await hmacVerify(secret, signingInput, signature))) {
-    return authErr(401, "TOKEN_INVALID", "Auth token invalid.");
+    return authError(401, "TOKEN_INVALID", "Auth token invalid.");
   }
 
   let header: unknown;
   let payload: unknown;
   try {
-    header = decodeJson(headerPart);
-    payload = decodeJson(payloadPart);
+    header = decodeTokenPart(headerPart);
+    payload = decodeTokenPart(payloadPart);
   } catch {
-    return authErr(401, "TOKEN_INVALID", "Auth token invalid.");
+    return authError(401, "TOKEN_INVALID", "Auth token invalid.");
   }
 
   if (!JwtHeaderSchema.safeParse(header).success) {
-    return authErr(401, "TOKEN_INVALID", "Auth token invalid.");
+    return authError(401, "TOKEN_INVALID", "Auth token invalid.");
   }
 
   const parsedPayload = TokenPayloadSchema.safeParse(payload);
   if (!parsedPayload.success) {
-    return authErr(401, "TOKEN_INVALID", "Auth token invalid.");
+    return authError(401, "TOKEN_INVALID", "Auth token invalid.");
   }
 
   return ok(parsedPayload.data);
 }
 
 async function hmacSign(secret: string, value: string): Promise<Uint8Array> {
-  const key = await hmacKey(secret, ["sign"]);
+  const key = await importHmacKey(secret, ["sign"]);
   const signature = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -206,7 +206,7 @@ async function hmacVerify(
   value: string,
   signature: Uint8Array<ArrayBuffer>,
 ): Promise<boolean> {
-  const key = await hmacKey(secret, ["verify"]);
+  const key = await importHmacKey(secret, ["verify"]);
   return crypto.subtle.verify(
     "HMAC",
     key,
@@ -215,7 +215,7 @@ async function hmacVerify(
   );
 }
 
-function hmacKey(
+function importHmacKey(
   secret: string,
   usages: KeyUsage[],
 ): Promise<CryptoKey> {
@@ -228,21 +228,21 @@ function hmacKey(
   );
 }
 
-function encodeJson(value: unknown): string {
+function encodeTokenPart(value: unknown): string {
   return encoder.encode(JSON.stringify(value)).toBase64(base64url);
 }
 
-function decodeJson(value: string): unknown {
+function decodeTokenPart(value: string): unknown {
   return JSON.parse(decoder.decode(Uint8Array.fromBase64(value, base64url)));
 }
 
-function pruneConsumedGrants(now: number): void {
-  for (const [id, expiresAt] of consumedGrantExpiresAtById) {
-    if (expiresAt <= now) consumedGrantExpiresAtById.delete(id);
+function removeExpiredGrantIds(now: number): void {
+  for (const [id, expiresAt] of consumedGrantExpiries) {
+    if (expiresAt <= now) consumedGrantExpiries.delete(id);
   }
 }
 
-function authErr(
+function authError(
   status: number,
   code: string,
   message: string,

@@ -14,7 +14,7 @@ type RouteError = {
   message: string;
 };
 
-export function parsePort(id: string): Result<Port, RouteError> {
+export function parseRoutePort(id: string): Result<Port, RouteError> {
   if (INTERNAL_PREFIXES.includes(id)) {
     return err({ status: 404, message: "Internal route." });
   }
@@ -29,12 +29,12 @@ export function parsePort(id: string): Result<Port, RouteError> {
   return ok(port.data);
 }
 
-export function targetOrigin(port: Port): URL {
+export function targetOriginForPort(port: Port): URL {
   return new URL(`http://localhost:${port}`);
 }
 
-export function canTransportTo(remote: URL, port: Port): boolean {
-  const target = targetOrigin(port);
+export function isAllowedTransportTarget(remote: URL, port: Port): boolean {
+  const target = targetOriginForPort(port);
   return (remote.protocol === "http:" || remote.protocol === "ws:") &&
     remote.hostname === target.hostname &&
     remote.port === target.port;
