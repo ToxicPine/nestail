@@ -1,136 +1,113 @@
 import { z } from "zod";
 import {
-  type AuthError,
   isSessionTokenValid,
   redeemAuthorizationGrant,
   type RedeemedSession,
 } from "./auth.ts";
-import { parsePublicRouteId } from "./routes.ts";
+import { grantRedemptionPage } from "./browser.ts";
+import { bareError, errorResponse, json } from "./responses.ts";
+import { parseRoutePort, type Port } from "./routes.ts";
 
-const AuthConsumeBodySchema = z.object({
+const GrantRedemptionSchema = z.object({
   route: z.string(),
   grant: z.string(),
 });
 
-export type AuthMiddleware = {
-  consume: (request: Request) => Promise<Response>;
-  guardShell: (request: Request, route: string) => Promise<Response | null>;
-  guardTransport: (
-    request: Request,
-    route: string | null,
-  ) => Promise<Response | null>;
-};
-
-export function createAuthMiddleware(
-  secret: string | null,
-): AuthMiddleware {
+export function createAuthMiddleware(secret: string | null) {
   return {
-    consume: (request) => handleAuthConsume(request, secret),
-    guardShell: (request, route) => requireShellAuth(request, secret, route),
-    guardTransport: (request, route) =>
-      requireTransportAuth(request, secret, route),
+    redeemGrant: (request: Request) => handleGrantRedemption(request, secret),
+    async guardShell(request: Request, port: Port) {
+      if (!secret) return null;
+
+      // /:port handles grant links. Everything after /:port/ belongs to the app.
+      if (new URL(request.url).pathname === `/${port}`)
+        return grantRedemptionPage();
+      if (await hasValidSession(request, secret, port)) return null;
+      return errorResponse(401, "Authentication required.");
+    },
+    async guardTransport(request: Request, port: Port) {
+      if (!secret || (await hasValidSession(request, secret, port)))
+        return null;
+      return bareError(401, "UNAUTHENTICATED", "Authentication required.");
+    },
   };
 }
 
-async function handleAuthConsume(
+async function handleGrantRedemption(
   request: Request,
   secret: string | null,
 ): Promise<Response> {
-  if (!secret) return authDisabledResponse();
+  if (!secret) {
+    return json(
+      { code: "AUTH_DISABLED", message: "Auth is not enabled." },
+      404,
+    );
+  }
   if (request.method !== "POST") {
-    return authJsonError({
-      status: 405,
-      code: "METHOD_NOT_ALLOWED",
-      message: "Method not allowed.",
-    });
+    return json(
+      { code: "METHOD_NOT_ALLOWED", message: "Method not allowed." },
+      405,
+    );
   }
 
-  let payload: unknown;
-  try {
-    payload = await request.json();
-  } catch {
-    return invalidAuthRequest();
-  }
-
-  const body = AuthConsumeBodySchema.safeParse(payload);
+  const payload: unknown = await request.json().catch(() => null);
+  const body = GrantRedemptionSchema.safeParse(payload);
   if (!body.success) {
-    return invalidAuthRequest();
+    return json(
+      { code: "INVALID_BODY", message: "Invalid auth request." },
+      400,
+    );
   }
 
-  const route = parsePublicRouteId(body.data.route);
-  if (!route.ok) {
-    return authJsonError({
-      status: route.error.status,
-      code: "INVALID_ROUTE",
-      message: route.error.message,
-    });
+  const port = parseRoutePort(body.data.route);
+  if (!port.ok) {
+    const { status, message } = port.error;
+    return json({ code: "INVALID_ROUTE", message }, status);
   }
 
   const redeemed = await redeemAuthorizationGrant(
     secret,
-    route.value,
+    port.value,
     body.data.grant,
   );
-  if (!redeemed.ok) return authJsonError(redeemed.error);
+  if (!redeemed.ok) {
+    const { status, code, message } = redeemed.error;
+    return json({ code, message }, status);
+  }
 
-  const headers = new Headers({
-    "content-type": "application/json; charset=utf-8",
-  });
-  setAuthCookie(headers, route.value, redeemed.value, isSecureRequest(request));
-
-  return new Response(JSON.stringify({ ok: true }), { headers });
+  const response = json({ ok: true });
+  setAuthCookie(
+    response.headers,
+    port.value,
+    redeemed.value,
+    isSecureRequest(request),
+  );
+  return response;
 }
 
-async function requireShellAuth(
-  request: Request,
-  secret: string | null,
-  route: string,
-): Promise<Response | null> {
-  if (!secret) return null;
-
-  // /:port handles grant links. Everything after /:port/ belongs to the app.
-  if (new URL(request.url).pathname === `/${route}`) return grantRedemptionPage();
-  if (await isRequestAuthenticated(request, secret, route)) return null;
-  return new Response("Authentication required.", { status: 401 });
+function sessionCookieName(port: Port): string {
+  return `nestail_auth_${port}`;
 }
 
-async function requireTransportAuth(
-  request: Request,
-  secret: string | null,
-  rawRoute: string | null,
-): Promise<Response | null> {
-  if (!secret || !rawRoute) return null;
-
-  const route = parsePublicRouteId(rawRoute);
-  if (!route.ok) return null;
-
-  if (await isRequestAuthenticated(request, secret, route.value)) return null;
-  return unauthenticatedTransportResponse();
-}
-
-function sessionCookieName(route: string): string {
-  return `nestail_auth_${route}`;
-}
-
-async function isRequestAuthenticated(
+async function hasValidSession(
   request: Request,
   secret: string,
-  route: string,
+  port: Port,
 ): Promise<boolean> {
   const cookies = new Bun.CookieMap(request.headers.get("cookie") ?? "");
-  const token = cookies.get(sessionCookieName(route));
+  const token = cookies.get(sessionCookieName(port));
   if (!token) return false;
-  return isSessionTokenValid(token, secret, route);
+  return isSessionTokenValid(token, secret, port);
 }
 
 function setAuthCookie(
   headers: Headers,
-  route: string,
+  port: Port,
   session: RedeemedSession,
   secure: boolean,
 ): void {
   const cookie = new Bun.Cookie({
-    name: sessionCookieName(route),
+    name: sessionCookieName(port),
     value: session.token,
     httpOnly: true,
     sameSite: "lax",
@@ -145,95 +122,8 @@ function isSecureRequest(request: Request): boolean {
   if (new URL(request.url).protocol === "https:") return true;
   if (Bun.env.NESTAIL_TRUST_PROXY_HEADERS === "0") return false;
 
-  return request.headers.get("x-forwarded-proto") === "https" ||
-    request.headers.get("x-forwarded-ssl") === "on";
-}
-
-function grantRedemptionPage(): Response {
-  const body = `<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Authenticating</title>
-<script type="module">
-// A new grant for this port changes only the fragment, so the page won't rerun.
-window.addEventListener("hashchange", () => location.reload());
-
-const route = location.pathname.slice(1);
-const fragment = location.hash.slice(1);
-const pathStart = fragment.indexOf("/");
-const grant = pathStart === -1 ? fragment : fragment.slice(0, pathStart);
-const targetPath = pathStart === -1
-  ? "/" + location.search
-  : fragment.slice(pathStart).replace(/%23/i, "#");
-
-try {
-  if (grant) {
-    history.replaceState(history.state, "", location.pathname + location.search);
-    await redeemGrant(grant);
-  }
-  location.replace("/" + route + targetPath);
-} catch (error) {
-  const heading = document.createElement("h1");
-  heading.textContent = error instanceof Error ? error.message : "Authentication failed.";
-  document.body.appendChild(heading);
-}
-
-async function redeemGrant(grant) {
-  const response = await fetch("/__auth/consume", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ route, grant }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || "Authentication failed.");
-  }
-}
-</script>
-<body></body>`;
-
-  return new Response(body, {
-    headers: { "content-type": "text/html; charset=utf-8" },
-  });
-}
-
-function unauthenticatedTransportResponse(): Response {
-  return new Response(
-    JSON.stringify({
-      code: "UNAUTHENTICATED",
-      id: "unauthenticated",
-      message: "Authentication required.",
-    }),
-    {
-      status: 401,
-      headers: { "content-type": "application/json; charset=utf-8" },
-    },
-  );
-}
-
-function invalidAuthRequest(): Response {
-  return authJsonError({
-    status: 400,
-    code: "INVALID_BODY",
-    message: "Invalid auth request.",
-  });
-}
-
-function authDisabledResponse(): Response {
-  return authJsonError({
-    status: 404,
-    code: "AUTH_DISABLED",
-    message: "Auth is not enabled.",
-  });
-}
-
-function authJsonError(error: AuthError): Response {
-  return new Response(
-    JSON.stringify({ code: error.code, message: error.message }),
-    {
-      status: error.status,
-      headers: { "content-type": "application/json; charset=utf-8" },
-    },
+  return (
+    request.headers.get("x-forwarded-proto") === "https" ||
+    request.headers.get("x-forwarded-ssl") === "on"
   );
 }

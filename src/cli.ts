@@ -1,11 +1,11 @@
 import { parseArgs } from "node:util";
 import {
-  authSecret,
   createAuthorizationGrant,
   DEFAULT_GRANT_TTL_SECONDS,
+  readAuthSecret,
 } from "./auth.ts";
 import { SCRAMJET_HOST, SCRAMJET_PORT } from "./constants.ts";
-import { parsePublicRouteId } from "./routes.ts";
+import { parseRoutePort } from "./routes.ts";
 
 if (import.meta.main) {
   await main(Bun.argv.slice(2));
@@ -50,7 +50,9 @@ function parseTokenArgs(args: string[]) {
       },
     });
   } catch (error) {
-    console.error(error instanceof Error ? error.message : "Invalid arguments.");
+    console.error(
+      error instanceof Error ? error.message : "Invalid arguments.",
+    );
     process.exit(2);
   }
 }
@@ -63,29 +65,30 @@ async function printTokenUrl(args: string[]): Promise<void> {
     return;
   }
 
-  const routeId = positionals[0] ?? "";
-  const route = parsePublicRouteId(routeId);
-  if (!route.ok) {
-    console.error(route.error.message);
+  const port = parseRoutePort(positionals[0] ?? "");
+  if (!port.ok) {
+    console.error(port.error.message);
     process.exit(2);
   }
 
-  const secret = authSecret();
+  const secret = readAuthSecret();
   if (!secret) {
     console.error("NESTAIL_AUTH_SECRET is required to generate auth tokens.");
     process.exit(2);
   }
 
-  const ttl = parseTtl(values.ttl);
+  const ttl = parseTtlSeconds(values.ttl);
   const targetPath = normalizeTargetPath(positionals[1] ?? "/");
   const origin = parseOrigin(values.origin);
-  const grant = await createAuthorizationGrant(secret, route.value, ttl);
+  const grant = await createAuthorizationGrant(secret, port.value, ttl);
 
-  const base = new URL(`/${route.value}`, origin);
-  console.log(`${base.href}#${grant}${targetPathForFragment(targetPath)}`);
+  const base = new URL(`/${port.value}`, origin);
+  console.log(
+    `${base.href}#${grant}${encodeTargetPathForFragment(targetPath)}`,
+  );
 }
 
-function parseTtl(value: string | undefined): number {
+function parseTtlSeconds(value: string | undefined): number {
   if (value === undefined) return DEFAULT_GRANT_TTL_SECONDS;
 
   if (!/^[1-9]\d*$/.test(value)) {
@@ -107,10 +110,10 @@ function parseOrigin(value: string | undefined): string {
     }
   }
 
-  return `http://${hostForUrl(SCRAMJET_HOST)}:${SCRAMJET_PORT}`;
+  return `http://${formatUrlHost(SCRAMJET_HOST)}:${SCRAMJET_PORT}`;
 }
 
-function hostForUrl(host: string): string {
+function formatUrlHost(host: string): string {
   if (host.includes(":") && !host.startsWith("[") && !host.endsWith("]")) {
     return `[${host}]`;
   }
@@ -121,7 +124,7 @@ function normalizeTargetPath(value: string): string {
   return value.startsWith("/") ? value : `/${value}`;
 }
 
-function targetPathForFragment(path: string): string {
+function encodeTargetPathForFragment(path: string): string {
   return encodeURI(path).replaceAll("#", "%23");
 }
 

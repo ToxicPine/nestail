@@ -6,7 +6,7 @@
   "scripts": {
     "start": "bun src/cli.ts serve",
     "token": "bun src/cli.ts token",
-    "check": "bun --bun tsc"
+    "check": "bun --bun tsc && bun --bun tsc -p src/browser"
   },
   "dependencies": {
     "@mercuryworkshop/bare-mux": "2.1.9",
