@@ -19,6 +19,11 @@ export default class LocalTransport implements BareTransport {
   request: BareTransport["request"] = async (
     remote, method, body, headers, signal,
   ) => {
+    // Browsers cannot stream request bodies over Nestail's HTTP/1.1 connection.
+    if (body instanceof ReadableStream) {
+      body = await new Response(body).arrayBuffer();
+    }
+
     const response = await fetch(this.base, {
       method,
       body,
