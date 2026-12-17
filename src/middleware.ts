@@ -155,7 +155,7 @@ function grantRedemptionPage(): Response {
   const body = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Signing in</title>
+<title>Authenticating</title>
 <script type="module">
 const route = location.pathname.slice(1);
 const fragment = location.hash.slice(1);
