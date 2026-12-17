@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import { createGrantUrl } from "./auth/links.ts";
 import { ConfigSchema } from "./config.ts";
 import { parseRoutePort } from "./routes.ts";
@@ -8,9 +7,16 @@ if (import.meta.main) {
 }
 
 async function main(args: string[]): Promise<void> {
-  const { values, positionals } = parseCommand(args);
-  const [command = "serve", route, targetPath] = positionals;
-  if (values.help || command === "help") return printUsage();
+  const [command = "serve", route, targetPath] = args;
+  if (command === "help" || args.includes("--help") || args.includes("-h")) {
+    return printUsage();
+  }
+
+  const option = args.find((arg) => arg.startsWith("-"));
+  if (option) {
+    console.error(`Unknown option: ${option}`);
+    process.exit(2);
+  }
   if (command !== "serve" && command !== "token") {
     console.error(`Unknown command: ${command}`);
     printUsage();
@@ -51,23 +57,6 @@ async function main(args: string[]): Promise<void> {
     origin: config.origin,
   });
   console.log(url);
-}
-
-function parseCommand(args: string[]) {
-  try {
-    return parseArgs({
-      args,
-      allowPositionals: true,
-      options: {
-        help: { type: "boolean", short: "h" },
-      },
-    });
-  } catch (error) {
-    console.error(
-      error instanceof Error ? error.message : "Invalid arguments.",
-    );
-    process.exit(2);
-  }
 }
 
 function printUsage(): void {

@@ -46,11 +46,13 @@ Nestail reads the environment once at startup.
 | `NESTAIL_SESSION_TTL_SECONDS` | `259200` (3 days)      |
 | `NESTAIL_TRUST_PROXY_HEADERS` | `true`                 |
 
-Set `NESTAIL_ORIGIN` to the public URL for generated links when using a reverse proxy.
+Behind a reverse proxy, set `NESTAIL_ORIGIN` to the public origin, such as
+`https://proxy.example.com`, without a path, query or fragment.
 Set `NESTAIL_TRUST_PROXY_HEADERS=false` to ignore forwarded HTTPS headers.
 
 ## Development
 
 ```sh
 bun run check
+bun test
 ```
