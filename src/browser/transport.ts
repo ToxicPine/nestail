@@ -1,12 +1,12 @@
 import type { BareTransport } from "@mercuryworkshop/bare-mux";
 
-export default class LocalTransport implements BareTransport {
-  readonly base: URL;
-  ready = true;
+// BareMux shares this transport across tabs. Pick the port for each destination.
+function transportUrl(remote: URL): URL {
+  return new URL(`/__transport/${remote.port || "80"}/v3/`, location.origin);
+}
 
-  constructor(server: string) {
-    this.base = new URL("v3/", server);
-  }
+export default class LocalTransport implements BareTransport {
+  ready = true;
 
   async init() {
     this.ready = true;
@@ -28,7 +28,7 @@ export default class LocalTransport implements BareTransport {
       body = await new Response(body).arrayBuffer();
     }
 
-    const response = await fetch(this.base, {
+    const response = await fetch(transportUrl(remote), {
       method,
       body,
       signal,
@@ -60,7 +60,7 @@ export default class LocalTransport implements BareTransport {
     onclose,
     onerror,
   ) => {
-    const wsUrl = new URL(this.base);
+    const wsUrl = transportUrl(url);
     wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(wsUrl);
     socket.binaryType = "arraybuffer";

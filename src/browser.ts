@@ -32,14 +32,15 @@ export function shellResponse(port: Port): Response {
 <body></body>`);
 }
 
-export function authBootstrapResponse(): Response {
+export function authBootstrapResponse(authenticated: boolean): Response {
   return html(
     `<!doctype html>
+<html data-authenticated="${authenticated}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Authentication required</title>
 <script type="module">${authBootstrapScript}</script>
 <body></body>`,
-    401,
+    authenticated ? 200 : 401,
   );
 }

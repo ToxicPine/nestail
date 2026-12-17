@@ -18,11 +18,16 @@ export function createAuthMiddleware(secret: string | null) {
   return {
     redeemGrant: (request: Request) => handleGrantRedemption(request, secret),
     async guardShell(request: Request, port: Port) {
-      if (await canAccessRoute(request, secret, port)) return null;
-      return authBootstrapResponse();
+      if (!secret) return null;
+      const authenticated = await hasValidSession(request, secret, port);
+      // The server cannot see the grant fragment on a /:port link.
+      if (authenticated && new URL(request.url).pathname !== "/" + port)
+        return null;
+      return authBootstrapResponse(authenticated);
     },
     async guardTransport(request: Request, port: Port) {
-      if (await canAccessRoute(request, secret, port)) return null;
+      if (!secret || (await hasValidSession(request, secret, port)))
+        return null;
       return bareError(401, "UNAUTHENTICATED", "Authentication required.");
     },
   };
@@ -71,30 +76,40 @@ async function handleGrantRedemption(
   }
 
   const response = json({ ok: true });
-  setAuthCookie(response.headers, redeemed.value, isSecureRequest(request));
+  setAuthCookie(
+    response.headers,
+    port.value,
+    redeemed.value,
+    isSecureRequest(request),
+  );
   return response;
 }
 
-async function canAccessRoute(
-  request: Request,
-  secret: string | null,
-  route: Port,
-): Promise<boolean> {
-  if (!secret) return true;
+function sessionCookieName(port: Port): string {
+  return `${AUTH_COOKIE_NAME}_${port}`;
+}
 
+async function hasValidSession(
+  request: Request,
+  secret: string,
+  port: Port,
+): Promise<boolean> {
   const cookies = new Bun.CookieMap(request.headers.get("cookie") ?? "");
-  const token = cookies.get(AUTH_COOKIE_NAME);
+  // Existing sessions used one cookie. Its signed route must still match.
+  const token =
+    cookies.get(sessionCookieName(port)) ?? cookies.get(AUTH_COOKIE_NAME);
   if (!token) return false;
-  return isSessionTokenValid(token, secret, route);
+  return isSessionTokenValid(token, secret, port);
 }
 
 function setAuthCookie(
   headers: Headers,
+  port: Port,
   session: RedeemedSession,
   secure: boolean,
 ): void {
   const cookie = new Bun.Cookie({
-    name: AUTH_COOKIE_NAME,
+    name: sessionCookieName(port),
     value: session.token,
     httpOnly: true,
     sameSite: "lax",

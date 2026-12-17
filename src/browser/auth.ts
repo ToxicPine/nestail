@@ -4,11 +4,17 @@ const pathStart = fragment.indexOf("/");
 const grant = pathStart === -1 ? fragment : fragment.slice(0, pathStart);
 const targetPath = pathStart === -1 ? "/" : fragment.slice(pathStart);
 
-history.replaceState(history.state, "", location.pathname + location.search);
+const authenticated = document.documentElement.dataset.authenticated === "true";
+const isGrant = /^eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$/.test(
+  grant,
+);
 
-if (!grant) {
+if (authenticated && !isGrant) {
+  location.replace("/" + route + "/" + location.search + location.hash);
+} else if (!grant) {
   showAuthError("Authentication required.");
 } else {
+  history.replaceState(history.state, "", location.pathname + location.search);
   try {
     const response = await fetch("/__auth/consume", {
       method: "POST",

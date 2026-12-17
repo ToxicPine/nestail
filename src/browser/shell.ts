@@ -20,9 +20,7 @@ await resetIncompleteScramjetDatabase();
 await scramjet.openIDB();
 
 const bareMux = new BareMuxConnection("/__baremux/worker.js");
-await bareMux.setTransport("/__route-proxy/transport.js", [
-  location.origin + "/__transport/" + routePort + "/",
-]);
+await bareMux.setTransport("/__route-proxy/transport.js", []);
 await bareMux.getTransport();
 
 await navigator.serviceWorker.register("/__scramjet-sw.js", { scope: "/" });
