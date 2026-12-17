@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 
-export const AUTH_COOKIE_NAME = "nestail_auth";
 export const DEFAULT_GRANT_TTL_SECONDS = 20 * 60;
 export const DEFAULT_SESSION_TTL_SECONDS = 3 * 24 * 60 * 60;
 

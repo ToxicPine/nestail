@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  AUTH_COOKIE_NAME,
   type AuthError,
   isSessionTokenValid,
   redeemAuthorizationGrant,
@@ -110,7 +109,7 @@ async function requireTransportAuth(
 }
 
 function sessionCookieName(route: string): string {
-  return `${AUTH_COOKIE_NAME}_${route}`;
+  return `nestail_auth_${route}`;
 }
 
 async function isRequestAuthenticated(
@@ -119,8 +118,7 @@ async function isRequestAuthenticated(
   route: string,
 ): Promise<boolean> {
   const cookies = new Bun.CookieMap(request.headers.get("cookie") ?? "");
-  // Existing sessions used one cookie. Its signed route must still match.
-  const token = cookies.get(sessionCookieName(route)) ?? cookies.get(AUTH_COOKIE_NAME);
+  const token = cookies.get(sessionCookieName(route));
   if (!token) return false;
   return isSessionTokenValid(token, secret, route);
 }
