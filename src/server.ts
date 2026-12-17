@@ -1,16 +1,14 @@
 import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
-import { javascript, json, serveStatic } from "./assets.ts";
+import { serveStatic } from "./assets.ts";
 import { authSecret } from "./auth.ts";
+import { serviceWorker, shellResponse, transportModule } from "./browser.ts";
 import { createAuthMiddleware } from "./middleware.ts";
 import { SCRAMJET_HOST, SCRAMJET_PORT } from "./constants.ts";
-import { renderError } from "./errors.ts";
-import { createPortRouteTargetGetter, resolvePublicRoute } from "./routes.ts";
-import { scramjetServiceWorkerScript, shellResponse } from "./scramjet.ts";
+import { bareError, errorResponse, javascript, json } from "./responses.ts";
+import { parsePort } from "./routes.ts";
 import {
   handleTransport,
-  localTransportModule,
-  transportRouteIdFromRequest,
   transportWebSocket,
   type TransportData,
 } from "./transport.ts";
@@ -26,7 +24,6 @@ if (
   process.exit(1);
 }
 
-const getRouteTarget = createPortRouteTargetGetter();
 const auth = createAuthMiddleware(authSecret());
 
 export function startServer() {
@@ -56,11 +53,11 @@ async function handleRequest(
   }
 
   if (url.pathname === "/__scramjet-sw.js") {
-    return javascript(scramjetServiceWorkerScript());
+    return javascript(serviceWorker);
   }
 
   if (url.pathname === "/__route-proxy/transport.js") {
-    return javascript(localTransportModule());
+    return javascript(transportModule);
   }
 
   if (url.pathname === "/__auth/consume") {
@@ -76,22 +73,24 @@ async function handleRequest(
   }
 
   if (url.pathname.startsWith(TRANSPORT_PREFIX)) {
-    const authResponse = await auth.guardTransport(
-      request,
-      transportRouteIdFromRequest(request),
-    );
-    if (authResponse) return authResponse;
+    const id = url.pathname.split("/")[2];
+    if (!id) return bareError(400, "MISSING_ROUTE", "Missing transport route.");
 
-    return handleTransport(request, getRouteTarget, server);
+    const port = parsePort(id);
+    if (!port.ok) {
+      return bareError(port.error.status, "INVALID_ROUTE", port.error.message);
+    }
+
+    const denied = await auth.guardTransport(request, port.value);
+    return denied ?? handleTransport(request, port.value, server);
   }
 
-  const route = await resolvePublicRoute(url, getRouteTarget);
-  if (!route.ok) {
-    return renderError(route.error);
-  }
+  const id = url.pathname.split("/")[1];
+  if (!id) return errorResponse(404, "Route id required.");
 
-  const authResponse = await auth.guardShell(request, route.value.id);
-  if (authResponse) return authResponse;
+  const port = parsePort(id);
+  if (!port.ok) return errorResponse(port.error.status, port.error.message);
 
-  return shellResponse(route.value.id, route.value.targetOrigin);
+  const denied = await auth.guardShell(request, port.value);
+  return denied ?? shellResponse(port.value);
 }

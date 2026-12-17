@@ -1,20 +1,8 @@
-import { INTERNAL_PREFIXES } from "./constants.ts";
-
-export function shellResponse(
-  id: string,
-  targetOrigin: URL,
-): Response {
-  const body = `<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${id}</title>
-<script type="module">
 import { ScramjetController } from "/__scramjet/scramjet.bundle.js";
 import { BareMuxConnection } from "/__baremux/index.mjs";
 
-const routeId = ${JSON.stringify(id)};
-const targetOrigin = ${JSON.stringify(targetOrigin.origin)};
-const internalPrefixes = ${JSON.stringify(INTERNAL_PREFIXES)};
+const routeId = location.pathname.split("/")[1];
+const targetOrigin = document.documentElement.dataset.target;
 
 const scramjet = new ScramjetController({
   prefix: "/__scramjet/proxy/",
@@ -45,7 +33,7 @@ const frame = scramjet.createFrame();
 frame.frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
 document.body.appendChild(frame.frame);
 
-let applyingOuterUrl = null;
+let applyingOuterUrl: string | null = null;
 let lastOuter = location.pathname + location.search + location.hash;
 let routeStack = [lastOuter];
 let routeIndex = 0;
@@ -55,7 +43,7 @@ history.replaceState(stateFor(routeIndex), "", lastOuter);
 frame.addEventListener("urlchange", syncOuterUrl);
 frame.addEventListener("navigate", syncOuterUrl);
 
-function syncOuterUrl(event) {
+function syncOuterUrl(event: { url: string }) {
   if (isAppliedOuterNav(event.url)) return;
   const next = outerFromTarget(event.url);
   if (!next || next === lastOuter) return;
@@ -80,7 +68,7 @@ function syncOuterUrl(event) {
   history.pushState(stateFor(routeIndex), "", next);
 }
 
-addEventListener("popstate", (event) => {
+window.addEventListener("popstate", (event) => {
   const target = targetFromOuter(location);
   lastOuter = location.pathname + location.search + location.hash;
   if (Number.isInteger(event.state?.routeIndex)) {
@@ -115,7 +103,7 @@ async function resetScramjetDatabaseIfCorrupt() {
 
   if (hasRequiredStores) return;
 
-  return new Promise((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     const request = indexedDB.deleteDatabase("$scramjet");
     request.onsuccess = () => resolve();
     request.onerror = () => reject(request.error);
@@ -124,7 +112,7 @@ async function resetScramjetDatabaseIfCorrupt() {
 }
 
 function openScramjetDatabase() {
-  return new Promise((resolve, reject) => {
+  return new Promise<IDBDatabase | null>((resolve, reject) => {
     const request = indexedDB.open("$scramjet");
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -132,10 +120,10 @@ function openScramjetDatabase() {
   });
 }
 
-function targetFromOuter(outer) {
+function targetFromOuter(outer: Location) {
   const parts = outer.pathname.split("/");
   const id = parts[1] || routeId;
-  if (id !== routeId || internalPrefixes.includes(id)) {
+  if (id !== routeId) {
     return targetOrigin + "/";
   }
 
@@ -143,61 +131,19 @@ function targetFromOuter(outer) {
   return targetOrigin + path + outer.search + outer.hash;
 }
 
-function outerFromTarget(value) {
+function outerFromTarget(value: string) {
   const target = new URL(value);
   if (target.origin !== targetOrigin) return null;
   return "/" + routeId + target.pathname + target.search + target.hash;
 }
 
-function isAppliedOuterNav(value) {
+function isAppliedOuterNav(value: string) {
   if (!applyingOuterUrl) return false;
   if (new URL(value).toString() !== applyingOuterUrl) return false;
   applyingOuterUrl = null;
   return true;
 }
 
-function stateFor(index) {
+function stateFor(index: number) {
   return { ...(history.state ?? {}), routeIndex: index };
-}
-</script>
-<body></body>`;
-
-  return new Response(body, {
-    headers: { "content-type": "text/html; charset=utf-8" },
-  });
-}
-
-export function scramjetServiceWorkerScript(): string {
-  return `
-importScripts("/__scramjet/scramjet.all.js");
-
-const { ScramjetServiceWorker } = $scramjetLoadWorker();
-
-self.addEventListener("message", (event) => {
-  if (event.data?.scramjet$type === "loadConfig") {
-    // Let loadConfig() initialize Scramjet's module-global config from IndexedDB.
-    event.stopImmediatePropagation();
-  }
-});
-
-const scramjet = new ScramjetServiceWorker();
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(self.skipWaiting());
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
-});
-
-self.addEventListener("fetch", (event) => {
-  event.respondWith((async () => {
-    await scramjet.loadConfig();
-    if (scramjet.route(event)) {
-      return scramjet.fetch(event);
-    }
-    return fetch(event.request);
-  })());
-});
-`;
 }

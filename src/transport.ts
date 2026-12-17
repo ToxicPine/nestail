@@ -1,10 +1,6 @@
-import type { RouteError } from "./errors.ts";
 import { z } from "zod";
-import {
-  canTransportTo,
-  parsePublicRouteId,
-  type RouteTargetGetter,
-} from "./routes.ts";
+import { bareError } from "./responses.ts";
+import { canTransportTo, type Port } from "./routes.ts";
 
 const BareHeadersSchema = z.record(
   z.string(),
@@ -13,26 +9,11 @@ const BareHeadersSchema = z.record(
 
 export async function handleTransport(
   request: Request,
-  getRouteTarget: RouteTargetGetter,
+  port: Port,
   server: Bun.Server<TransportData>,
 ): Promise<Response | undefined> {
-  const routeId = transportRouteIdFromRequest(request);
-  if (!routeId) {
-    return bareError(400, "MISSING_ROUTE", "Missing transport route.");
-  }
-
-  const validRouteId = parsePublicRouteId(routeId);
-  if (!validRouteId.ok) {
-    return bareRouteError(validRouteId.error);
-  }
-
-  const target = await getRouteTarget(validRouteId.value);
-  if (!target.ok) {
-    return bareRouteError(target.error);
-  }
-
   if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-    const data = { target: target.value, upstream: null };
+    const data = { port, upstream: null };
     if (server.upgrade(request, { data })) return;
     return bareError(400, "INVALID_UPGRADE", "WebSocket upgrade failed.");
   }
@@ -49,7 +30,7 @@ export async function handleTransport(
     return bareError(400, "INVALID_REMOTE", "Invalid transport target.");
   }
 
-  if (!canTransportTo(remote, target.value)) {
+  if (!canTransportTo(remote, port)) {
     return bareError(403, "DENIED_REMOTE", "Transport target denied.");
   }
 
@@ -84,7 +65,7 @@ export async function handleTransport(
 }
 
 export type TransportData = {
-  target: URL;
+  port: Port;
   upstream: WebSocket | null;
 };
 
@@ -121,7 +102,7 @@ export const transportWebSocket: Bun.WebSocketHandler<TransportData> = {
       return;
     }
 
-    if (!canTransportTo(remote, socket.data.target)) {
+    if (!canTransportTo(remote, socket.data.port)) {
       socket.close(1008, "Transport target denied.");
       return;
     }
@@ -159,13 +140,6 @@ export const transportWebSocket: Bun.WebSocketHandler<TransportData> = {
     }
   },
 };
-
-export function transportRouteIdFromRequest(request: Request): string | null {
-  const url = new URL(request.url);
-  const [, prefix, id = ""] = url.pathname.split("/");
-  if (prefix !== "__transport") return null;
-  return id || null;
-}
 
 function requestHeadersFromBare(value: string | null): Headers {
   const headers = new Headers();
@@ -210,123 +184,4 @@ function headersObject(headers: Headers): Record<string, string> {
     output[key] = value;
   }
   return output;
-}
-
-function bareError(status: number, code: string, message: string): Response {
-  return new Response(
-    JSON.stringify({ code, id: code.toLowerCase(), message }),
-    {
-      status,
-      headers: { "content-type": "application/json; charset=utf-8" },
-    },
-  );
-}
-
-function bareRouteError(error: RouteError): Response {
-  switch (error.category) {
-    case "bad-route":
-      return bareError(error.status, "INVALID_ROUTE", error.message);
-    case "config-error":
-      return bareError(error.status, "ROUTE_CONFIG_INVALID", error.message);
-    case "asset-missing":
-      return bareError(error.status, "ROUTE_ERROR", error.message);
-  }
-}
-
-export function localTransportModule(): string {
-  return `
-export default class LocalTransport {
-  constructor(server) {
-    this.base = new URL("v3/", server);
-    this.ready = true;
-  }
-
-  async init() {
-    this.ready = true;
-  }
-
-  meta() {
-    return {};
-  }
-
-  async request(remote, method, body, headers, signal) {
-    const response = await fetch(this.base, {
-      method,
-      body: body === undefined ? null : body,
-      signal,
-      headers: this.createBareHeaders(remote, headers)
-    });
-
-    if (!response.ok) {
-      throw new Error((await response.json()).message || "Transport request failed.");
-    }
-
-    const bareHeaders = this.readBareHeaders(response.headers);
-    return {
-      body: response.body,
-      headers: bareHeaders.headers,
-      status: bareHeaders.status,
-      statusText: bareHeaders.statusText
-    };
-  }
-
-  connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
-    const wsUrl = new URL(this.base);
-    wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(wsUrl);
-    socket.binaryType = "arraybuffer";
-
-    const firstMessage = (event) => {
-      let message;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        onerror("Transport websocket failed.");
-        socket.close();
-        return;
-      }
-
-      if (message.type !== "open") {
-        onerror("Transport websocket failed.");
-        return;
-      }
-      onopen(message.protocol || "");
-      socket.removeEventListener("message", firstMessage);
-      socket.addEventListener("message", (messageEvent) => onmessage(messageEvent.data));
-    };
-
-    socket.addEventListener("message", firstMessage);
-    socket.addEventListener("close", (event) => onclose(event.code, event.reason));
-    socket.addEventListener("error", () => onerror("Transport websocket failed."));
-    socket.addEventListener("open", () => {
-      socket.send(JSON.stringify({
-        type: "connect",
-        remote: url.toString(),
-        protocols,
-        headers: requestHeaders
-      }));
-    }, { once: true });
-
-    return [
-      (data) => socket.send(data),
-      (code, reason) => socket.close(code, reason)
-    ];
-  }
-
-  createBareHeaders(remote, headers) {
-    return new Headers({
-      "x-bare-url": remote.toString(),
-      "x-bare-headers": JSON.stringify(headers)
-    });
-  }
-
-  readBareHeaders(headers) {
-    return {
-      status: Number(headers.get("x-bare-status") || "200"),
-      statusText: headers.get("x-bare-status-text") || "",
-      headers: JSON.parse(headers.get("x-bare-headers") || "{}")
-    };
-  }
-}
-`;
 }

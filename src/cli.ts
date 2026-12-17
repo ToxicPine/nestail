@@ -5,7 +5,7 @@ import {
   DEFAULT_GRANT_TTL_SECONDS,
 } from "./auth.ts";
 import { SCRAMJET_HOST, SCRAMJET_PORT } from "./constants.ts";
-import { parsePublicRouteId } from "./routes.ts";
+import { parsePort } from "./routes.ts";
 
 if (import.meta.main) {
   await main(Bun.argv.slice(2));
@@ -64,7 +64,7 @@ async function printTokenUrl(args: string[]): Promise<void> {
   }
 
   const routeId = positionals[0] ?? "";
-  const route = parsePublicRouteId(routeId);
+  const route = parsePort(routeId);
   if (!route.ok) {
     console.error(route.error.message);
     process.exit(2);
