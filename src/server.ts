@@ -7,7 +7,7 @@ import {
   shellResponse,
   transportModule,
 } from "./browser.ts";
-import { config } from "./config.ts";
+import type { Config } from "./config.ts";
 import { bareError, errorResponse, javascript, json } from "./responses.ts";
 import { parseRoutePort } from "./routes.ts";
 import {
@@ -20,32 +20,23 @@ const SCRAMJET_ASSET_PREFIX = "/__scramjet/";
 const BAREMUX_ASSET_PREFIX = "/__baremux/";
 const TRANSPORT_PREFIX = "/__transport/";
 
-if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
-  console.error("SCRAMJET_PORT must be an integer from 1 to 65535.");
-  process.exit(1);
-}
-
-const auth = createAuthMiddleware(config.authSecret);
-
-export function startServer() {
-  const server = Bun.serve({
+export function startServer(config: Config) {
+  const auth = createAuthMiddleware(config);
+  const server = Bun.serve<TransportData>({
     hostname: config.host,
     port: config.port,
     development: false,
-    fetch: handleRequest,
+    fetch: (request, server) => handleRequest(request, server, auth),
     websocket: transportWebSocket,
   });
   console.error(`Listening on ${server.url}`);
   return server;
 }
 
-if (import.meta.main) {
-  startServer();
-}
-
 async function handleRequest(
   request: Request,
   server: Bun.Server<TransportData>,
+  auth: ReturnType<typeof createAuthMiddleware>,
 ): Promise<Response | undefined> {
   const url = new URL(request.url);
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { grantRedemptionPage } from "../browser.ts";
-import { config } from "../config.ts";
+import type { Config } from "../config.ts";
 import { bareError, errorResponse, json } from "../responses.ts";
 import { parseRoutePort, type Port } from "../routes.ts";
 import {
@@ -14,9 +14,15 @@ const GrantRedemptionSchema = z.object({
   grant: z.string(),
 });
 
-export function createAuthMiddleware(secret: string | null) {
+type AuthConfig = Pick<
+  Config,
+  "authSecret" | "sessionTtlSeconds" | "trustProxyHeaders"
+>;
+
+export function createAuthMiddleware(config: AuthConfig) {
+  const secret = config.authSecret;
   return {
-    redeemGrant: (request: Request) => handleGrantRedemption(request, secret),
+    redeemGrant: (request: Request) => handleGrantRedemption(request, config),
     async guardShell(request: Request, port: Port) {
       if (!secret) return null;
 
@@ -36,9 +42,9 @@ export function createAuthMiddleware(secret: string | null) {
 
 async function handleGrantRedemption(
   request: Request,
-  secret: string | null,
+  { authSecret, sessionTtlSeconds, trustProxyHeaders }: AuthConfig,
 ): Promise<Response> {
-  if (!secret) {
+  if (!authSecret) {
     return json(
       { code: "AUTH_DISABLED", message: "Auth is not enabled." },
       404,
@@ -67,9 +73,10 @@ async function handleGrantRedemption(
   }
 
   const redeemed = await redeemAuthorizationGrant(
-    secret,
+    authSecret,
     port.value,
     body.data.grant,
+    sessionTtlSeconds,
   );
   if (!redeemed.ok) {
     const { status, code, message } = redeemed.error;
@@ -81,7 +88,7 @@ async function handleGrantRedemption(
     response.headers,
     port.value,
     redeemed.value,
-    isSecureRequest(request),
+    isSecureRequest(request, trustProxyHeaders),
   );
   return response;
 }
@@ -119,9 +126,12 @@ function setAuthCookie(
   headers.set("set-cookie", cookie.serialize());
 }
 
-function isSecureRequest(request: Request): boolean {
+function isSecureRequest(
+  request: Request,
+  trustProxyHeaders: boolean,
+): boolean {
   if (new URL(request.url).protocol === "https:") return true;
-  if (!config.trustProxyHeaders) return false;
+  if (!trustProxyHeaders) return false;
 
   return (
     request.headers.get("x-forwarded-proto") === "https" ||
