@@ -91,12 +91,20 @@ export async function redeemAuthorizationGrant(
   }
 
   if (claims.data.route !== route) {
-    return authError(403, "GRANT_ROUTE_MISMATCH", "Authorization grant denied.");
+    return authError(
+      403,
+      "GRANT_ROUTE_MISMATCH",
+      "Authorization grant denied.",
+    );
   }
 
   removeExpiredGrantIds(now);
   if (consumedGrantExpiries.has(claims.data.jti)) {
-    return authError(401, "GRANT_CONSUMED", "Authorization grant already used.");
+    return authError(
+      401,
+      "GRANT_CONSUMED",
+      "Authorization grant already used.",
+    );
   }
   consumedGrantExpiries.set(claims.data.jti, claims.data.exp);
 
@@ -116,8 +124,11 @@ export async function isSessionTokenValid(
   if (!payload.ok) return false;
 
   const claims = SessionClaimsSchema.safeParse(payload.value);
-  return claims.success && claims.data.route === route &&
-    claims.data.exp > unixSeconds();
+  return (
+    claims.success &&
+    claims.data.route === route &&
+    claims.data.exp > unixSeconds()
+  );
 }
 
 async function createSessionToken(
@@ -207,18 +218,10 @@ async function hmacVerify(
   signature: Uint8Array<ArrayBuffer>,
 ): Promise<boolean> {
   const key = await importHmacKey(secret, ["verify"]);
-  return crypto.subtle.verify(
-    "HMAC",
-    key,
-    signature,
-    encoder.encode(value),
-  );
+  return crypto.subtle.verify("HMAC", key, signature, encoder.encode(value));
 }
 
-function importHmacKey(
-  secret: string,
-  usages: KeyUsage[],
-): Promise<CryptoKey> {
+function importHmacKey(secret: string, usages: KeyUsage[]): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),

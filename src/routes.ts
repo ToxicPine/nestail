@@ -2,7 +2,8 @@ import { z } from "zod";
 import { INTERNAL_PREFIXES } from "./constants.ts";
 import { err, ok, type Result } from "./result.ts";
 
-const PortSchema = z.string()
+const PortSchema = z
+  .string()
   .regex(/^[1-9]\d{0,4}$/)
   .refine((value) => Number(value) <= 65535)
   .brand<"Port">();
@@ -35,7 +36,9 @@ export function targetOriginForPort(port: Port): URL {
 
 export function isAllowedTransportTarget(remote: URL, port: Port): boolean {
   const target = targetOriginForPort(port);
-  return (remote.protocol === "http:" || remote.protocol === "ws:") &&
+  return (
+    (remote.protocol === "http:" || remote.protocol === "ws:") &&
     remote.hostname === target.hostname &&
-    remote.port === target.port;
+    remote.port === target.port
+  );
 }

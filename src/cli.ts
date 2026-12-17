@@ -50,7 +50,9 @@ function parseTokenArgs(args: string[]) {
       },
     });
   } catch (error) {
-    console.error(error instanceof Error ? error.message : "Invalid arguments.");
+    console.error(
+      error instanceof Error ? error.message : "Invalid arguments.",
+    );
     process.exit(2);
   }
 }
@@ -81,7 +83,9 @@ async function printTokenUrl(args: string[]): Promise<void> {
   const grant = await createAuthorizationGrant(secret, port.value, ttl);
 
   const base = new URL(`/${port.value}`, origin);
-  console.log(`${base.href}#${grant}${encodeTargetPathForFragment(targetPath)}`);
+  console.log(
+    `${base.href}#${grant}${encodeTargetPathForFragment(targetPath)}`,
+  );
 }
 
 function parseTtlSeconds(value: string | undefined): number {

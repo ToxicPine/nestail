@@ -9,11 +9,11 @@ const scramjet = new ScramjetController({
   files: {
     wasm: "/__scramjet/scramjet.wasm.wasm",
     all: "/__scramjet/scramjet.all.js",
-    sync: "/__scramjet/scramjet.sync.js"
+    sync: "/__scramjet/scramjet.sync.js",
   },
   flags: {
-    serviceworkers: true
-  }
+    serviceworkers: true,
+  },
 });
 
 await resetIncompleteScramjetDatabase();
@@ -21,7 +21,7 @@ await scramjet.openIDB();
 
 const bareMux = new BareMuxConnection("/__baremux/worker.js");
 await bareMux.setTransport("/__route-proxy/transport.js", [
-  location.origin + "/__transport/" + routePort + "/"
+  location.origin + "/__transport/" + routePort + "/",
 ]);
 await bareMux.getTransport();
 
@@ -30,7 +30,8 @@ await navigator.serviceWorker.ready;
 await scramjet.init();
 
 const frame = scramjet.createFrame();
-frame.frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+frame.frame.style.cssText =
+  "position:fixed;inset:0;width:100%;height:100%;border:0";
 document.body.appendChild(frame.frame);
 
 let pendingHistoryTarget: string | null = null;
@@ -44,7 +45,10 @@ frame.addEventListener("urlchange", syncHistoryFromFrame);
 frame.addEventListener("navigate", syncHistoryFromFrame);
 
 function syncHistoryFromFrame(event: { url: string }) {
-  if (pendingHistoryTarget && new URL(event.url).href === pendingHistoryTarget) {
+  if (
+    pendingHistoryTarget &&
+    new URL(event.url).href === pendingHistoryTarget
+  ) {
     pendingHistoryTarget = null;
     return;
   }
@@ -86,7 +90,10 @@ frame.go(currentTargetUrl());
 
 async function resetIncompleteScramjetDatabase() {
   const databaseNames = await indexedDB.databases?.();
-  if (databaseNames && !databaseNames.some((database) => database.name === "$scramjet")) {
+  if (
+    databaseNames &&
+    !databaseNames.some((database) => database.name === "$scramjet")
+  ) {
     return;
   }
 
@@ -98,10 +105,10 @@ async function resetIncompleteScramjetDatabase() {
     "cookies",
     "redirectTrackers",
     "referrerPolicies",
-    "publicSuffixList"
+    "publicSuffixList",
   ];
   const hasRequiredStores = requiredStores.every((store) =>
-    database.objectStoreNames.contains(store)
+    database.objectStoreNames.contains(store),
   );
   database.close();
 

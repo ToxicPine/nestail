@@ -2,7 +2,11 @@ import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { serveStatic } from "./assets.ts";
 import { readAuthSecret } from "./auth.ts";
-import { serviceWorkerScript, shellResponse, transportModule } from "./browser.ts";
+import {
+  serviceWorkerScript,
+  shellResponse,
+  transportModule,
+} from "./browser.ts";
 import { createAuthMiddleware } from "./middleware.ts";
 import { SCRAMJET_HOST, SCRAMJET_PORT } from "./constants.ts";
 import { bareError, errorResponse, javascript, json } from "./responses.ts";
@@ -18,7 +22,9 @@ const BAREMUX_ASSET_PREFIX = "/__baremux/";
 const TRANSPORT_PREFIX = "/__transport/";
 
 if (
-  !Number.isInteger(SCRAMJET_PORT) || SCRAMJET_PORT < 1 || SCRAMJET_PORT > 65535
+  !Number.isInteger(SCRAMJET_PORT) ||
+  SCRAMJET_PORT < 1 ||
+  SCRAMJET_PORT > 65535
 ) {
   console.error("SCRAMJET_PORT must be an integer from 1 to 65535.");
   process.exit(1);

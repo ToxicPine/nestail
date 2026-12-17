@@ -13,7 +13,7 @@ if (!grant) {
     const response = await fetch("/__auth/consume", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ route, grant })
+      body: JSON.stringify({ route, grant }),
     });
 
     if (response.ok) {

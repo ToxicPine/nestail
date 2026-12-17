@@ -5,7 +5,11 @@ export function json(value: unknown, status = 200): Response {
   });
 }
 
-export function bareError(status: number, code: string, message: string): Response {
+export function bareError(
+  status: number,
+  code: string,
+  message: string,
+): Response {
   return json({ code, id: code.toLowerCase(), message }, status);
 }
 
@@ -29,8 +33,11 @@ export function errorResponse(status: number, message: string): Response {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
-  return html(`<!doctype html>
+  return html(
+    `<!doctype html>
 <meta charset="utf-8">
 <title>${escaped}</title>
-<h1>${escaped}</h1>`, status);
+<h1>${escaped}</h1>`,
+    status,
+  );
 }

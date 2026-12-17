@@ -17,7 +17,11 @@ export default class LocalTransport implements BareTransport {
   }
 
   request: BareTransport["request"] = async (
-    remote, method, body, headers, signal,
+    remote,
+    method,
+    body,
+    headers,
+    signal,
   ) => {
     // Browsers cannot stream request bodies over Nestail's HTTP/1.1 connection.
     if (body instanceof ReadableStream) {
@@ -48,7 +52,13 @@ export default class LocalTransport implements BareTransport {
   };
 
   connect: BareTransport["connect"] = (
-    url, protocols, headers, onopen, onmessage, onclose, onerror,
+    url,
+    protocols,
+    headers,
+    onopen,
+    onmessage,
+    onclose,
+    onerror,
   ) => {
     const wsUrl = new URL(this.base);
     wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";

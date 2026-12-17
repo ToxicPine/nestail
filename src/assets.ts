@@ -17,7 +17,8 @@ export async function serveStatic(
   const staticRelativePath = relative(root, filePath);
 
   if (
-    staticRelativePath.startsWith("..") || staticRelativePath.startsWith("/")
+    staticRelativePath.startsWith("..") ||
+    staticRelativePath.startsWith("/")
   ) {
     return errorResponse(404, "Asset not found.");
   }

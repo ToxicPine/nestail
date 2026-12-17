@@ -33,16 +33,25 @@ async function handleGrantRedemption(
   secret: string | null,
 ): Promise<Response> {
   if (!secret) {
-    return json({ code: "AUTH_DISABLED", message: "Auth is not enabled." }, 404);
+    return json(
+      { code: "AUTH_DISABLED", message: "Auth is not enabled." },
+      404,
+    );
   }
   if (request.method !== "POST") {
-    return json({ code: "METHOD_NOT_ALLOWED", message: "Method not allowed." }, 405);
+    return json(
+      { code: "METHOD_NOT_ALLOWED", message: "Method not allowed." },
+      405,
+    );
   }
 
   const payload: unknown = await request.json().catch(() => null);
   const body = GrantRedemptionSchema.safeParse(payload);
   if (!body.success) {
-    return json({ code: "INVALID_BODY", message: "Invalid auth request." }, 400);
+    return json(
+      { code: "INVALID_BODY", message: "Invalid auth request." },
+      400,
+    );
   }
 
   const port = parseRoutePort(body.data.route);
@@ -100,6 +109,8 @@ function isSecureRequest(request: Request): boolean {
   if (new URL(request.url).protocol === "https:") return true;
   if (Bun.env.NESTAIL_TRUST_PROXY_HEADERS === "0") return false;
 
-  return request.headers.get("x-forwarded-proto") === "https" ||
-    request.headers.get("x-forwarded-ssl") === "on";
+  return (
+    request.headers.get("x-forwarded-proto") === "https" ||
+    request.headers.get("x-forwarded-ssl") === "on"
+  );
 }

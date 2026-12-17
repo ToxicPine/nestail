@@ -117,7 +117,9 @@ export const transportWebSocket: Bun.WebSocketHandler<TransportData> = {
     socket.data.upstream = upstream;
     upstream.binaryType = "arraybuffer";
     upstream.addEventListener("open", () => {
-      socket.send(JSON.stringify({ type: "open", protocol: upstream.protocol }));
+      socket.send(
+        JSON.stringify({ type: "open", protocol: upstream.protocol }),
+      );
     });
     upstream.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
       if (typeof data === "string" || data instanceof ArrayBuffer) {
@@ -158,8 +160,7 @@ function buildUpstreamHeaders(value: string | null): Headers {
         "keep-alive",
         "transfer-encoding",
         "upgrade",
-      ]
-        .includes(lower)
+      ].includes(lower)
     ) {
       continue;
     }
