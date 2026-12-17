@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { config } from "../config.ts";
 import { err, ok, type Result } from "../result.ts";
 import type { Port } from "../routes.ts";
 
@@ -52,7 +51,7 @@ type SessionClaims = z.infer<typeof SessionClaimsSchema>;
 export async function createAuthorizationGrant(
   secret: string,
   route: Port,
-  ttlSeconds = config.grantTtlSeconds,
+  ttlSeconds: number,
 ): Promise<string> {
   const now = unixSeconds();
   return signToken(secret, {
@@ -68,6 +67,7 @@ export async function redeemAuthorizationGrant(
   secret: string,
   route: Port,
   grant: string,
+  sessionTtlSeconds: number,
 ): Promise<Result<RedeemedSession, AuthError>> {
   const payload = await verifyToken(secret, grant);
   if (!payload.ok) return payload;
@@ -100,11 +100,14 @@ export async function redeemAuthorizationGrant(
   }
   consumedGrantExpiries.set(claims.data.jti, claims.data.exp);
 
-  const session = await createSessionToken(secret, route);
-  return ok({
-    token: session.token,
-    maxAge: session.expiresAt - now,
+  const token = await signToken(secret, {
+    typ: SESSION_TYPE,
+    route,
+    sid: crypto.randomUUID(),
+    iat: now,
+    exp: now + sessionTtlSeconds,
   });
+  return ok({ token, maxAge: sessionTtlSeconds });
 }
 
 export async function isSessionTokenValid(
@@ -121,23 +124,6 @@ export async function isSessionTokenValid(
     claims.data.route === route &&
     claims.data.exp > unixSeconds()
   );
-}
-
-async function createSessionToken(
-  secret: string,
-  route: Port,
-): Promise<{ token: string; expiresAt: number }> {
-  const now = unixSeconds();
-  const expiresAt = now + config.sessionTtlSeconds;
-  const token = await signToken(secret, {
-    typ: SESSION_TYPE,
-    route,
-    sid: crypto.randomUUID(),
-    iat: now,
-    exp: expiresAt,
-  });
-
-  return { token, expiresAt };
 }
 
 async function signToken(
