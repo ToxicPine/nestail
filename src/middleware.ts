@@ -77,7 +77,7 @@ async function handleAuthConsume(
   const headers = new Headers({
     "content-type": "application/json; charset=utf-8",
   });
-  setAuthCookie(headers, redeemed.value, isSecureRequest(request));
+  setAuthCookie(headers, route.value, redeemed.value, isSecureRequest(request));
 
   return new Response(JSON.stringify({ ok: true }), { headers });
 }
@@ -108,24 +108,30 @@ async function requireTransportAuth(
   return unauthenticatedTransportResponse();
 }
 
+function sessionCookieName(route: string): string {
+  return `${AUTH_COOKIE_NAME}_${route}`;
+}
+
 async function isRequestAuthenticated(
   request: Request,
   secret: string,
   route: string,
 ): Promise<boolean> {
   const cookies = new Bun.CookieMap(request.headers.get("cookie") ?? "");
-  const token = cookies.get(AUTH_COOKIE_NAME);
+  // Existing sessions used one cookie. Its signed route must still match.
+  const token = cookies.get(sessionCookieName(route)) ?? cookies.get(AUTH_COOKIE_NAME);
   if (!token) return false;
   return isSessionTokenValid(token, secret, route);
 }
 
 function setAuthCookie(
   headers: Headers,
+  route: string,
   session: RedeemedSession,
   secure: boolean,
 ): void {
   const cookie = new Bun.Cookie({
-    name: AUTH_COOKIE_NAME,
+    name: sessionCookieName(route),
     value: session.token,
     httpOnly: true,
     sameSite: "lax",

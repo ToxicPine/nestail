@@ -235,11 +235,13 @@ function bareRouteError(error: RouteError): Response {
 
 export function localTransportModule(): string {
   return `
+// BareMux shares this transport across tabs. Pick the port for each destination.
+function transportUrl(remote) {
+  return new URL("/__transport/" + (remote.port || "80") + "/v3/", location.origin);
+}
+
 export default class LocalTransport {
-  constructor(server) {
-    this.base = new URL("v3/", server);
-    this.ready = true;
-  }
+  ready = true;
 
   async init() {
     this.ready = true;
@@ -250,7 +252,7 @@ export default class LocalTransport {
   }
 
   async request(remote, method, body, headers, signal) {
-    const response = await fetch(this.base, {
+    const response = await fetch(transportUrl(remote), {
       method,
       body: body === undefined ? null : body,
       signal,
@@ -271,7 +273,7 @@ export default class LocalTransport {
   }
 
   connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
-    const wsUrl = new URL(this.base);
+    const wsUrl = transportUrl(url);
     wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(wsUrl);
     socket.binaryType = "arraybuffer";
