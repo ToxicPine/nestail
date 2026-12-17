@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  AUTH_COOKIE_NAME,
   type AuthError,
   isSessionTokenValid,
   redeemAuthorizationGrant,
@@ -77,7 +76,7 @@ async function handleAuthConsume(
   const headers = new Headers({
     "content-type": "application/json; charset=utf-8",
   });
-  setAuthCookie(headers, redeemed.value, isSecureRequest(request));
+  setAuthCookie(headers, route.value, redeemed.value, isSecureRequest(request));
 
   return new Response(JSON.stringify({ ok: true }), { headers });
 }
@@ -88,8 +87,11 @@ async function requireShellAuth(
   route: string,
 ): Promise<Response | null> {
   if (!secret) return null;
+
+  // /:port handles grant links. Everything after /:port/ belongs to the app.
+  if (new URL(request.url).pathname === `/${route}`) return grantRedemptionPage();
   if (await isRequestAuthenticated(request, secret, route)) return null;
-  return authBootstrapResponse(route);
+  return new Response("Authentication required.", { status: 401 });
 }
 
 async function requireTransportAuth(
@@ -106,24 +108,29 @@ async function requireTransportAuth(
   return unauthenticatedTransportResponse();
 }
 
+function sessionCookieName(route: string): string {
+  return `nestail_auth_${route}`;
+}
+
 async function isRequestAuthenticated(
   request: Request,
   secret: string,
   route: string,
 ): Promise<boolean> {
   const cookies = new Bun.CookieMap(request.headers.get("cookie") ?? "");
-  const token = cookies.get(AUTH_COOKIE_NAME);
+  const token = cookies.get(sessionCookieName(route));
   if (!token) return false;
   return isSessionTokenValid(token, secret, route);
 }
 
 function setAuthCookie(
   headers: Headers,
+  route: string,
   session: RedeemedSession,
   secure: boolean,
 ): void {
   const cookie = new Bun.Cookie({
-    name: AUTH_COOKIE_NAME,
+    name: sessionCookieName(route),
     value: session.token,
     httpOnly: true,
     sameSite: "lax",
@@ -142,69 +149,51 @@ function isSecureRequest(request: Request): boolean {
     request.headers.get("x-forwarded-ssl") === "on";
 }
 
-function authBootstrapResponse(route: string): Response {
+function grantRedemptionPage(): Response {
   const body = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Authentication required</title>
+<title>Authenticating</title>
 <script type="module">
-const route = ${JSON.stringify(route)};
-const fragment = location.hash.startsWith("#") ? location.hash.slice(1) : "";
-const slash = fragment.indexOf("/");
-const grant = slash === -1 ? fragment : fragment.slice(0, slash);
-const targetPath = slash === -1 ? "/" : "/" + fragment.slice(slash + 1);
+// A new grant for this port changes only the fragment, so the page won't rerun.
+window.addEventListener("hashchange", () => location.reload());
 
-history.replaceState(history.state, "", location.pathname + location.search);
+const route = location.pathname.slice(1);
+const fragment = location.hash.slice(1);
+const pathStart = fragment.indexOf("/");
+const grant = pathStart === -1 ? fragment : fragment.slice(0, pathStart);
+const targetPath = pathStart === -1
+  ? "/" + location.search
+  : fragment.slice(pathStart).replace(/%23/i, "#");
 
-if (!grant) {
-  renderError("Authentication required.");
-} else {
-  try {
-    const response = await fetch("/__auth/consume", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ route, grant })
-    });
-
-    if (!response.ok) {
-      let message = "Authentication failed.";
-      try {
-        message = (await response.json()).message || message;
-      } catch {
-        // Keep the generic message.
-      }
-      renderError(message);
-    } else {
-      location.replace(postAuthUrl(route, targetPath));
-    }
-  } catch {
-    renderError("Authentication failed.");
+try {
+  if (grant) {
+    history.replaceState(history.state, "", location.pathname + location.search);
+    await redeemGrant(grant);
   }
-}
-
-function postAuthUrl(route, targetPath) {
-  const encodedHashIndex = targetPath.search(/%23/i);
-  if (encodedHashIndex === -1) {
-    return "/" + route + targetPath;
-  }
-
-  return "/" + route +
-    targetPath.slice(0, encodedHashIndex) +
-    "#" +
-    targetPath.slice(encodedHashIndex + 3);
-}
-
-function renderError(message) {
-  document.body.textContent = "";
+  location.replace("/" + route + targetPath);
+} catch (error) {
   const heading = document.createElement("h1");
-  heading.textContent = message;
+  heading.textContent = error instanceof Error ? error.message : "Authentication failed.";
   document.body.appendChild(heading);
+}
+
+async function redeemGrant(grant) {
+  const response = await fetch("/__auth/consume", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ route, grant }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.message || "Authentication failed.");
+  }
 }
 </script>
 <body></body>`;
 
   return new Response(body, {
-    status: 401,
     headers: { "content-type": "text/html; charset=utf-8" },
   });
 }
