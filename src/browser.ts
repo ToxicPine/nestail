@@ -10,7 +10,7 @@ function transpileBrowserScript(name: string): string {
 }
 
 const shellScript = transpileBrowserScript("shell");
-const authBootstrapScript = transpileBrowserScript("auth");
+const grantRedemptionScript = transpileBrowserScript("auth");
 export const serviceWorkerScript = transpileBrowserScript("worker");
 export const transportModule = transpileBrowserScript("transport");
 
@@ -32,15 +32,11 @@ export function shellResponse(port: Port): Response {
 <body></body>`);
 }
 
-export function authBootstrapResponse(authenticated: boolean): Response {
-  return html(
-    `<!doctype html>
-<html data-authenticated="${authenticated}">
+export function grantRedemptionPage(): Response {
+  return html(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Authentication required</title>
-<script type="module">${authBootstrapScript}</script>
-<body></body>`,
-    authenticated ? 200 : 401,
-  );
+<title>Signing in</title>
+<script type="module">${grantRedemptionScript}</script>
+<body></body>`);
 }

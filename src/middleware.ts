@@ -5,8 +5,8 @@ import {
   redeemAuthorizationGrant,
   type RedeemedSession,
 } from "./auth.ts";
-import { authBootstrapResponse } from "./browser.ts";
-import { bareError, json } from "./responses.ts";
+import { grantRedemptionPage } from "./browser.ts";
+import { bareError, errorResponse, json } from "./responses.ts";
 import { parseRoutePort, type Port } from "./routes.ts";
 
 const GrantRedemptionSchema = z.object({
@@ -19,11 +19,12 @@ export function createAuthMiddleware(secret: string | null) {
     redeemGrant: (request: Request) => handleGrantRedemption(request, secret),
     async guardShell(request: Request, port: Port) {
       if (!secret) return null;
-      const authenticated = await hasValidSession(request, secret, port);
-      // The server cannot see the grant fragment on a /:port link.
-      if (authenticated && new URL(request.url).pathname !== "/" + port)
-        return null;
-      return authBootstrapResponse(authenticated);
+
+      // /:port handles grant links. Everything after /:port/ belongs to the app.
+      if (new URL(request.url).pathname === `/${port}`)
+        return grantRedemptionPage();
+      if (await hasValidSession(request, secret, port)) return null;
+      return errorResponse(401, "Authentication required.");
     },
     async guardTransport(request: Request, port: Port) {
       if (!secret || (await hasValidSession(request, secret, port)))
