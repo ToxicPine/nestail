@@ -1,4 +1,4 @@
-import { parseArgs } from "@std/cli/parse-args";
+import { parseArgs } from "node:util";
 import {
   authSecret,
   createAuthorizationGrant,
@@ -8,7 +8,7 @@ import { SCRAMJET_HOST, SCRAMJET_PORT } from "./constants.ts";
 import { parsePublicRouteId } from "./routes.ts";
 
 if (import.meta.main) {
-  await main(Deno.args);
+  await main(Bun.argv.slice(2));
 }
 
 async function main(args: string[]): Promise<void> {
@@ -29,7 +29,7 @@ async function main(args: string[]): Promise<void> {
     default:
       console.error(`Unknown command: ${command}`);
       printUsage();
-      Deno.exit(2);
+      process.exit(2);
   }
 }
 
@@ -38,34 +38,47 @@ async function serve(): Promise<void> {
   startServer();
 }
 
-async function printTokenUrl(args: string[]): Promise<void> {
-  const parsed = parseArgs(args, {
-    string: ["ttl", "origin"],
-    boolean: ["help"],
-    alias: { h: "help" },
-  });
+function parseTokenArgs(args: string[]) {
+  try {
+    return parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        ttl: { type: "string" },
+        origin: { type: "string" },
+        help: { type: "boolean", short: "h" },
+      },
+    });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Invalid arguments.");
+    process.exit(2);
+  }
+}
 
-  if (parsed.help) {
+async function printTokenUrl(args: string[]): Promise<void> {
+  const { values, positionals } = parseTokenArgs(args);
+
+  if (values.help) {
     printTokenUsage();
     return;
   }
 
-  const routeId = String(parsed._[0] ?? "");
+  const routeId = positionals[0] ?? "";
   const route = parsePublicRouteId(routeId);
   if (!route.ok) {
     console.error(route.error.message);
-    Deno.exit(2);
+    process.exit(2);
   }
 
   const secret = authSecret();
   if (!secret) {
     console.error("NESTAIL_AUTH_SECRET is required to generate auth tokens.");
-    Deno.exit(2);
+    process.exit(2);
   }
 
-  const ttl = parseTtl(parsed.ttl);
-  const targetPath = normalizeTargetPath(String(parsed._[1] ?? "/"));
-  const origin = parseOrigin(parsed.origin);
+  const ttl = parseTtl(values.ttl);
+  const targetPath = normalizeTargetPath(positionals[1] ?? "/");
+  const origin = parseOrigin(values.origin);
   const grant = await createAuthorizationGrant(secret, route.value, ttl);
 
   const base = new URL(`/${route.value}`, origin);
@@ -77,7 +90,7 @@ function parseTtl(value: string | undefined): number {
 
   if (!/^[1-9]\d*$/.test(value)) {
     console.error("--ttl must be a positive integer number of seconds.");
-    Deno.exit(2);
+    process.exit(2);
   }
 
   return Number(value);
@@ -90,7 +103,7 @@ function parseOrigin(value: string | undefined): string {
       return origin.origin;
     } catch {
       console.error("--origin must be an absolute URL.");
-      Deno.exit(2);
+      process.exit(2);
     }
   }
 

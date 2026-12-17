@@ -1,5 +1,5 @@
 import type { RouteError } from "./errors.ts";
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   canTransportTo,
   parsePublicRouteId,
@@ -14,7 +14,8 @@ const BareHeadersSchema = z.record(
 export async function handleTransport(
   request: Request,
   getRouteTarget: RouteTargetGetter,
-): Promise<Response> {
+  server: Bun.Server<TransportData>,
+): Promise<Response | undefined> {
   const routeId = transportRouteIdFromRequest(request);
   if (!routeId) {
     return bareError(400, "MISSING_ROUTE", "Missing transport route.");
@@ -31,7 +32,9 @@ export async function handleTransport(
   }
 
   if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-    return handleTransportWebSocket(request, target.value);
+    const data = { target: target.value, upstream: null };
+    if (server.upgrade(request, { data })) return;
+    return bareError(400, "INVALID_UPGRADE", "WebSocket upgrade failed.");
   }
 
   const remoteValue = request.headers.get("x-bare-url");
@@ -80,26 +83,33 @@ export async function handleTransport(
   }
 }
 
-function handleTransportWebSocket(request: Request, target: URL): Response {
-  const { socket, response } = Deno.upgradeWebSocket(request);
-  let upstream: WebSocket | null = null;
+export type TransportData = {
+  target: URL;
+  upstream: WebSocket | null;
+};
 
-  socket.addEventListener("message", (event) => {
-    if (upstream) {
-      upstream.send(event.data);
+const ConnectSchema = z.object({
+  type: z.literal("connect"),
+  remote: z.string(),
+  protocols: z.array(z.string()).optional(),
+});
+
+export const transportWebSocket: Bun.WebSocketHandler<TransportData> = {
+  message(socket, data) {
+    if (socket.data.upstream) {
+      if (socket.data.upstream.readyState !== WebSocket.OPEN) {
+        socket.close(1002, "Transport not ready.");
+        return;
+      }
+      socket.data.upstream.send(data);
       return;
     }
 
-    let message: { type?: string; remote?: string; protocols?: string[] };
+    let message: z.infer<typeof ConnectSchema>;
     try {
-      message = JSON.parse(String(event.data));
+      message = ConnectSchema.parse(JSON.parse(String(data)));
     } catch {
       socket.close(1002, "Invalid transport message.");
-      return;
-    }
-
-    if (message.type !== "connect" || !message.remote) {
-      socket.close(1002, "Invalid transport connect.");
       return;
     }
 
@@ -111,35 +121,44 @@ function handleTransportWebSocket(request: Request, target: URL): Response {
       return;
     }
 
-    if (!canTransportTo(remote, target)) {
+    if (!canTransportTo(remote, socket.data.target)) {
       socket.close(1008, "Transport target denied.");
       return;
     }
 
-    upstream = new WebSocket(remote, message.protocols ?? []);
+    let upstream: WebSocket;
+    try {
+      upstream = new WebSocket(remote, message.protocols ?? []);
+    } catch {
+      socket.close(1002, "Invalid transport connect.");
+      return;
+    }
+    socket.data.upstream = upstream;
     upstream.binaryType = "arraybuffer";
     upstream.addEventListener("open", () => {
-      socket.send(
-        JSON.stringify({ type: "open", protocol: upstream?.protocol ?? "" }),
-      );
+      socket.send(JSON.stringify({ type: "open", protocol: upstream.protocol }));
     });
-    upstream.addEventListener("message", (upstreamEvent) => {
-      socket.send(upstreamEvent.data);
+    upstream.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+      if (typeof data === "string" || data instanceof ArrayBuffer) {
+        socket.send(data);
+      }
     });
-    upstream.addEventListener("close", (upstreamEvent) => {
-      socket.close(upstreamEvent.code, upstreamEvent.reason);
+    upstream.addEventListener("close", (event) => {
+      socket.close(event.code, event.reason);
     });
     upstream.addEventListener("error", () => {
       socket.close(1011, "Transport websocket failed.");
     });
-  });
-
-  socket.addEventListener("close", (event) => {
-    upstream?.close(event.code, event.reason);
-  });
-
-  return response;
-}
+  },
+  close(socket, code, reason) {
+    const { upstream } = socket.data;
+    if (code === 1000 || (code >= 3000 && code <= 4999)) {
+      upstream?.close(code, reason);
+    } else {
+      upstream?.close();
+    }
+  },
+};
 
 export function transportRouteIdFromRequest(request: Request): string | null {
   const url = new URL(request.url);

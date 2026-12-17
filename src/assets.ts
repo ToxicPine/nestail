@@ -23,8 +23,11 @@ export async function serveStatic(
   }
 
   try {
-    const file = await Deno.open(filePath, { read: true });
-    return new Response(file.readable, {
+    const file = Bun.file(filePath);
+    if (!(await file.exists())) {
+      return errorResponse("asset-missing", 404, "Asset not found.");
+    }
+    return new Response(file, {
       headers: { "content-type": contentType(filePath) },
     });
   } catch {

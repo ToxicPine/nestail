@@ -1,5 +1,4 @@
-import { decodeBase64Url, encodeBase64Url } from "@std/encoding/base64url";
-import { z } from "@zod/zod";
+import { z } from "zod";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 
@@ -14,6 +13,7 @@ const JWT_HEADER: JwtHeader = { alg: "HS256", typ: "JWT" };
 const consumedGrantExpiresAtById = new Map<string, number>();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const base64url = { alphabet: "base64url", omitPadding: true } as const;
 
 export type AuthError = {
   status: number;
@@ -73,7 +73,7 @@ const SessionClaimsSchema = z.object({
 });
 
 export function authSecret(): string | null {
-  const value = Deno.env.get("NESTAIL_AUTH_SECRET")?.trim();
+  const value = Bun.env.NESTAIL_AUTH_SECRET?.trim();
   return value ? value : null;
 }
 
@@ -170,7 +170,7 @@ async function signToken(
   const body = encodeJson(payload);
   const signingInput = `${header}.${body}`;
   const signature = await hmacSign(secret, signingInput);
-  return `${signingInput}.${encodeBase64Url(signature)}`;
+  return `${signingInput}.${signature.toBase64(base64url)}`;
 }
 
 async function verifyToken(
@@ -184,9 +184,9 @@ async function verifyToken(
 
   const [headerPart, payloadPart, signaturePart] = parts;
   const signingInput = `${headerPart}.${payloadPart}`;
-  let signature: Uint8Array;
+  let signature: Uint8Array<ArrayBuffer>;
   try {
-    signature = decodeBase64Url(signaturePart);
+    signature = Uint8Array.fromBase64(signaturePart, base64url);
   } catch {
     return authErr(401, "TOKEN_INVALID", "Auth token invalid.");
   }
@@ -229,13 +229,13 @@ async function hmacSign(secret: string, value: string): Promise<Uint8Array> {
 async function hmacVerify(
   secret: string,
   value: string,
-  signature: Uint8Array,
+  signature: Uint8Array<ArrayBuffer>,
 ): Promise<boolean> {
   const key = await hmacKey(secret, ["verify"]);
   return crypto.subtle.verify(
     "HMAC",
     key,
-    arrayBufferFromBytes(signature),
+    signature,
     encoder.encode(value),
   );
 }
@@ -276,11 +276,11 @@ function sessionClaims(
 }
 
 function encodeJson(value: unknown): string {
-  return encodeBase64Url(JSON.stringify(value));
+  return encoder.encode(JSON.stringify(value)).toBase64(base64url);
 }
 
 function decodeJson(value: string): unknown {
-  return JSON.parse(decoder.decode(decodeBase64Url(value)));
+  return JSON.parse(decoder.decode(Uint8Array.fromBase64(value, base64url)));
 }
 
 function pruneConsumedGrants(now: number): void {
@@ -295,12 +295,6 @@ function authErr(
   message: string,
 ): Result<never, AuthError> {
   return err({ status, code, message });
-}
-
-function arrayBufferFromBytes(bytes: Uint8Array): ArrayBuffer {
-  const buffer = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(buffer).set(bytes);
-  return buffer;
 }
 
 function unixSeconds(): number {

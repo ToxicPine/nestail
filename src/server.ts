@@ -1,5 +1,5 @@
-import { baremuxPath } from "npm:@mercuryworkshop/bare-mux@2.1.9/node";
-import { scramjetPath } from "npm:@mercuryworkshop/scramjet@1.1.0/path";
+import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
+import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { javascript, json, serveStatic } from "./assets.ts";
 import { authSecret } from "./auth.ts";
 import { createAuthMiddleware } from "./middleware.ts";
@@ -11,6 +11,8 @@ import {
   handleTransport,
   localTransportModule,
   transportRouteIdFromRequest,
+  transportWebSocket,
+  type TransportData,
 } from "./transport.ts";
 
 const SCRAMJET_ASSET_PREFIX = "/__scramjet/";
@@ -21,24 +23,32 @@ if (
   !Number.isInteger(SCRAMJET_PORT) || SCRAMJET_PORT < 1 || SCRAMJET_PORT > 65535
 ) {
   console.error("SCRAMJET_PORT must be an integer from 1 to 65535.");
-  Deno.exit(1);
+  process.exit(1);
 }
 
 const getRouteTarget = createPortRouteTargetGetter();
 const auth = createAuthMiddleware(authSecret());
 
-export function startServer(): Deno.HttpServer {
-  return Deno.serve(
-    { hostname: SCRAMJET_HOST, port: SCRAMJET_PORT },
-    handleRequest,
-  );
+export function startServer() {
+  const server = Bun.serve({
+    hostname: SCRAMJET_HOST,
+    port: SCRAMJET_PORT,
+    development: false,
+    fetch: handleRequest,
+    websocket: transportWebSocket,
+  });
+  console.error(`Listening on ${server.url}`);
+  return server;
 }
 
 if (import.meta.main) {
   startServer();
 }
 
-async function handleRequest(request: Request): Promise<Response> {
+async function handleRequest(
+  request: Request,
+  server: Bun.Server<TransportData>,
+): Promise<Response | undefined> {
   const url = new URL(request.url);
 
   if (url.pathname === "/__health") {
@@ -72,7 +82,7 @@ async function handleRequest(request: Request): Promise<Response> {
     );
     if (authResponse) return authResponse;
 
-    return handleTransport(request, getRouteTarget);
+    return handleTransport(request, getRouteTarget, server);
   }
 
   const route = await resolvePublicRoute(url, getRouteTarget);

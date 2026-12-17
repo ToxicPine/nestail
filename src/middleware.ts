@@ -1,5 +1,4 @@
-import { getCookies, setCookie } from "@std/http/cookie";
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   AUTH_COOKIE_NAME,
   type AuthError,
@@ -112,7 +111,8 @@ async function isRequestAuthenticated(
   secret: string,
   route: string,
 ): Promise<boolean> {
-  const token = getCookies(request.headers)[AUTH_COOKIE_NAME];
+  const cookies = new Bun.CookieMap(request.headers.get("cookie") ?? "");
+  const token = cookies.get(AUTH_COOKIE_NAME);
   if (!token) return false;
   return isSessionTokenValid(token, secret, route);
 }
@@ -122,20 +122,21 @@ function setAuthCookie(
   session: RedeemedSession,
   secure: boolean,
 ): void {
-  setCookie(headers, {
+  const cookie = new Bun.Cookie({
     name: AUTH_COOKIE_NAME,
     value: session.token,
     httpOnly: true,
-    sameSite: "Lax",
+    sameSite: "lax",
     path: "/",
     secure,
     maxAge: session.maxAge,
   });
+  headers.set("set-cookie", cookie.serialize());
 }
 
 function isSecureRequest(request: Request): boolean {
   if (new URL(request.url).protocol === "https:") return true;
-  if (Deno.env.get("NESTAIL_TRUST_PROXY_HEADERS") === "0") return false;
+  if (Bun.env.NESTAIL_TRUST_PROXY_HEADERS === "0") return false;
 
   return request.headers.get("x-forwarded-proto") === "https" ||
     request.headers.get("x-forwarded-ssl") === "on";
