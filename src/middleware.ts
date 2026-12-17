@@ -88,8 +88,10 @@ async function requireShellAuth(
   route: string,
 ): Promise<Response | null> {
   if (!secret) return null;
-  if (await isRequestAuthenticated(request, secret, route)) return null;
-  return authBootstrapResponse(route);
+  const authenticated = await isRequestAuthenticated(request, secret, route);
+  // The server cannot see the grant fragment on a /:port link.
+  if (authenticated && new URL(request.url).pathname !== "/" + route) return null;
+  return authBootstrapResponse(route, authenticated);
 }
 
 async function requireTransportAuth(
@@ -142,7 +144,7 @@ function isSecureRequest(request: Request): boolean {
     request.headers.get("x-forwarded-ssl") === "on";
 }
 
-function authBootstrapResponse(route: string): Response {
+function authBootstrapResponse(route: string, authenticated: boolean): Response {
   const body = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -154,11 +156,13 @@ const slash = fragment.indexOf("/");
 const grant = slash === -1 ? fragment : fragment.slice(0, slash);
 const targetPath = slash === -1 ? "/" : "/" + fragment.slice(slash + 1);
 
-history.replaceState(history.state, "", location.pathname + location.search);
-
-if (!grant) {
+const isGrant = /^eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$/.test(grant);
+if (${authenticated} && !isGrant) {
+  location.replace("/" + route + "/" + location.search + location.hash);
+} else if (!grant) {
   renderError("Authentication required.");
 } else {
+  history.replaceState(history.state, "", location.pathname + location.search);
   try {
     const response = await fetch("/__auth/consume", {
       method: "POST",
@@ -204,7 +208,7 @@ function renderError(message) {
 <body></body>`;
 
   return new Response(body, {
-    status: 401,
+    status: authenticated ? 200 : 401,
     headers: { "content-type": "text/html; charset=utf-8" },
   });
 }
