@@ -1,3 +1,6 @@
+// A new grant for this port changes only the fragment, so the page won't rerun.
+window.addEventListener("hashchange", () => location.reload());
+
 const route = location.pathname.slice(1);
 const fragment = location.hash.slice(1);
 const pathStart = fragment.indexOf("/");
