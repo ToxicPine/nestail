@@ -157,6 +157,9 @@ function grantRedemptionPage(): Response {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Authenticating</title>
 <script type="module">
+// A new grant for this port changes only the fragment, so the page won't rerun.
+window.addEventListener("hashchange", () => location.reload());
+
 const route = location.pathname.slice(1);
 const fragment = location.hash.slice(1);
 const pathStart = fragment.indexOf("/");
